@@ -86,7 +86,7 @@ window.GP = (async () => {
       const PW = `S_PW_${W}`;
       for (const [label, q, pages] of [['POOL O wkproj', `status=A&pos=O&stat1=${PW}`, 4], ['POOL O ROSproj', 'status=A&pos=O&stat1=S_PSR', 3], ['POOL O season2026', 'status=A&pos=O&stat1=S_S_2026', 3], ['POOL O last4wk', 'status=A&pos=O&stat1=S_L4W', 3],
         // games played for rostered players comes from gate-gp-collect.js (once per pass, same in every league)
-        ['POOL TE wkproj', `status=A&pos=TE&stat1=${PW}`, 1], ['POOL QB wkproj', `status=A&pos=QB&stat1=${PW}`, 1], ['POOL QB ROSproj', 'status=A&pos=QB&stat1=S_PSR', 1], ['POOL K wkproj', `status=A&pos=K&stat1=${PW}`, 1], ['POOL DEF wkproj', `status=A&pos=DEF&stat1=${PW}`, 1], ['POOL DEF ROSproj', 'status=A&pos=DEF&stat1=S_PSR', 1]]) {
+        ['POOL TE wkproj', `status=A&pos=TE&stat1=${PW}`, 1], ['POOL QB wkproj', `status=A&pos=QB&stat1=${PW}`, 1], ['POOL QB ROSproj', 'status=A&pos=QB&stat1=S_PSR', 1], ['POOL K wkproj', `status=A&pos=K&stat1=${PW}`, 1], ['POOL K ROSproj', 'status=A&pos=K&stat1=S_PSR', 1], ['POOL DEF wkproj', `status=A&pos=DEF&stat1=${PW}`, 1], ['POOL DEF ROSproj', 'status=A&pos=DEF&stat1=S_PSR', 1]]) {
         out.push(`## ${label} (Fan Pts = the stat named; Roster Status FA = free add now, W (date) = on waivers)`);
         let got = 0, okAll = true, notes = [];
         for (let p = 0; p < pages; p++) {

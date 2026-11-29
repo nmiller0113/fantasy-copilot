@@ -232,8 +232,10 @@ every league, and the answer NAMES what it read.
    and the sharp-user start rate where the host publishes one; and the matchup's two
    projected totals, which set the posture, floor when favored and ceiling when the
    underdog.
-3. **The knowledgebase** (skill section 10): the availability list, the successor rows, and
-   the week's schedule table.
+3. **The knowledgebase** (skill section 10), refreshed first (`references/knowledgebase.md`,
+   Refresh), then the availability list, the successor rows, and the week's schedule table.
+   Where the refresh is scripted as a workflow, the pass calls it, this instruction being the
+   go, with no separate one asked.
 4. **Dated web news, read last and required**: the league-wide sweep's items (above) for
    every player in the pass, plus any dated news on him since the sweep. Every item carries
    its date. An undated item is dropped, and so is one older than what the tools already show.

@@ -12,6 +12,7 @@ valid stamped block.
   gate.py check  [DATE]            completeness -> coverage.json; exit 1 on any FAIL
   gate.py board  LEAGUE [DATE]     lineup holes + multi-signal candidate board per position
   gate.py render LEAGUE [NAME] [DATE]  validate passes/DATE/calls/NAME.json (default LEAGUE); print the stamped block
+  gate.py readback LEAGUE [NAME] [DATE]  the host's lineup (gate-status.js) against the render of NAME; print a stamped block
   gate.py watch  [DATE]            watch list: waiver arrivals worth a claim-or-wait call, conditions, pending claims -> watch.md
   gate.py trades LEAGUE [N] [DATE] trade potentials with every rival, both sides and their needs (top N, default 8); leads, not calls
   gate.py close  [DATE]
@@ -45,11 +46,15 @@ def out_tag(t):
     return (t or '') not in PLAYABLE_TAGS
 ELIG = {'QB': {'QB'}, 'RB': {'RB'}, 'WR': {'WR'}, 'TE': {'TE'}, 'W/R/T': {'RB', 'WR', 'TE'}, 'Q/W/R/T': {'QB', 'RB', 'WR', 'TE'}, 'K': {'K'}, 'DEF': {'DEF'}}
 FLEX = {'W/R/T', 'Q/W/R/T'}
+FLEX_LAB = {'W/R/T': 'FLEX', 'Q/W/R/T': 'SFLEX'}
 WEEK_SIG = ['y_wk', 'ds_wk', 'l4g', 'szn_g']
 ROS_SIG = ['y_ros', 'ds_ros']
 SIGNAME = {'y_wk': 'Yahoo wk', 'ds_wk': 'DS wk', 'l4g': 'last-4/g', 'szn_g': 'season/g', 'y_ros': 'Yahoo ROS', 'ds_ros': 'DS ROS'}
 SHORT = {'y_wk': 'Yahoo', 'ds_wk': 'DS', 'l4g': 'last-4', 'szn_g': 'season', 'y_ros': 'Yahoo ROS', 'ds_ros': 'DS ROS'}
 MAX_AGE_H = 12
+KB_MAX_AGE = 2      # days a knowledgebase refresh stays current: the league-wide sweep's window (references/lineups.md)
+BAND = 1.0          # a close call: two players within this many points on either week projection (references/lineups.md)
+READBACK_MAX = 15   # minutes a host read stays current for `readback`
 # a DEF is named by nickname or city depending on the view: both resolve to def-<code>
 NFL = {}  # team code -> 'Nickname City', from the gate home's teams.json
 try:
@@ -116,6 +121,85 @@ def num(s):
         return None
 
 
+def names_him(txt, name):
+    """the text names this player or unit: his surname (a unit's last word, digits kept) as a whole word."""
+    toks = re.sub(r'\b(Jr|Sr|II|III|IV|V)\b\.?', '', name or '').replace('\u2019', "'").split()
+    return bool(toks) and bool(re.search(r'(?<![a-z0-9])' + re.escape(toks[-1].lower()) + r'(?![a-z0-9])', str(txt or '').replace('\u2019', "'").lower()))
+
+
+def iso(v):
+    """a YYYY-MM-DD string as a date, else None."""
+    try:
+        return datetime.date.fromisoformat(v) if isinstance(v, str) and re.match(r'\d{4}-\d\d-\d\d$', v) else None
+    except ValueError:
+        return None
+
+
+def read_between(v, lo, hi):
+    return bool(iso(v)) and lo <= v <= hi
+
+
+def kb_age(date, why):
+    """(refusal, note) from the knowledgebase's refresh log, when config.json names the knowledgebase (`kb`): its newest
+    dated line may be at most `kb_max_age_days` before the pass. `why` is the calls file's kb_override, printed as the note."""
+    conf = _gconf()
+    if not conf.get('kb'):
+        return None, None
+    lim = conf.get('kb_max_age_days', KB_MAX_AGE)
+    if isinstance(lim, bool) or not isinstance(lim, (int, float)) or lim < 0:
+        return f'config.json kb_max_age_days must be a number of days (got {lim!r})', None
+    try:
+        with open(os.path.join(GHOME, os.path.expanduser(str(conf['kb'])), 'refresh-log.md'), encoding='utf-8') as f:
+            found = re.findall(r'^- (\d{4}-\d\d-\d\d)\b', f.read(), re.M)
+        hi = max(date, today())                       # a line dated after today is a typo, not a refresh
+        last = max([d for d in found if iso(d) and d <= hi], default=None)
+        what = f'last refreshed {last}' if last else 'has no dated line in its refresh-log.md (last refresh unknown)'
+    except (OSError, ValueError) as e:
+        last, what = None, f'refresh-log.md cannot be read (last refresh unknown: {type(e).__name__})'
+    if last and (iso(date) - iso(last)).days <= lim:
+        return None, None
+    if last:
+        n = (iso(date) - iso(last)).days
+        what += f", {n} day{'s' if n != 1 else ''} before the pass of {date} (limit {lim:g})"
+    if isinstance(why, str) and why.strip():
+        return None, f'Knowledgebase {what}. Used anyway: {why.strip()}'
+    return f'knowledgebase {what}: refresh it (references/knowledgebase.md, Refresh), or give the reason in "kb_override"', None
+
+
+# season-ending language in a drop's reason, and the wording right before (or after) it that denies it
+_OF = r"(?:(?:the |this |his )?(?:rest|remainder|balance) of )?(?:the |this |his )?"
+SEASON_OVER = re.compile(r"\bseason[\s\-\u2010-\u2013]*ending\b|\b(?:out|done|lost|finished|gone|sidelined|shut ?down) for " + _OF + r"(?:(?:\d{4} )?(?:season|year)\b|20\d\d\b)"
+                         r"|\bmiss(?:es|ed|ing)? (?:the |this |his )?(?:rest|remainder|balance) of (?:the |this |his )?(?:(?:\d{4} )?(?:season|year)\b|20\d\d\b)"
+                         r"|\b(?:won't|will not|not going to|can't|cannot) (?:play|return|be back|suit up)(?: again)? (?:for the rest of |the rest of |in )?(?:(?:the |this )?(?:\d{4} )?(?:season|year)\b|20\d\d\b)"
+                         r"|(?<!regular )\bseason(?: is|'s)? over\b(?! season)|\bend(?:s|ed|ing)? his (?:\d{4} )?(?:season|year)\b", re.I)
+_FILL = r"(?:(?:a|an|the|any|another|that|what|it|it's|is|was|be|been|being|to|of|as|like|his|yet|likely|potentially|possibly|necessarily|think|thought|believe|believed|expect|expected|considered|called|ruled|declared|deemed|feared|looks?|looked|appears?|seems?|sounds?)\s+){0,6}$"
+_DENY = re.compile(r"(?:\b(?:not|never|no|without|unlikely|rather than|instead of|short of|avoid(?:s|ed|ing)?|escap(?:e|es|ed|ing)|dodg(?:e|es|ed|ing)|rul(?:e|es|ed|ing) out)|n't)\s+" + _FILL + r"|\bnon[\s-]$", re.I)
+_UNDENY = re.compile(r"(?:\b(?:not|cannot|never|unable to|fail(?:s|ed)? to)|n't)\s+(?:be able to\s+)?(?:avoid|escap|dodg|rul(?:e|ed) out)\w*\s+" + _FILL, re.I)
+_DENY_AFTER = re.compile(r"\s+(?:\w+\s+){0,2}(?:(?:is|was|has been|were|been)\s+)(?:ruled out|avoided|not (?:needed|expected|required|likely|feared))\b", re.I)
+
+
+def season_over(txt):
+    """the text says a player's season is over, and the wording around it does not deny it."""
+    s = str(txt or '').replace('\u2019', "'")
+    for m in SEASON_OVER.finditer(s):
+        pre = s[:m.start()]
+        if _DENY_AFTER.match(s[m.end():]) or (_DENY.search(pre) and not _UNDENY.search(pre)):
+            continue
+        return True
+    return False
+
+
+def season_source(name, src, date):
+    """(problem, evidence line) for the primary source behind a season-ending drop."""
+    if not isinstance(src, dict):
+        return f'drop {name}: called season-ending, so it needs "season_source" {{who: team, league, coach or host; text; date}}, the primary source, never a report about one', None
+    if src.get('who') not in ('team', 'league', 'coach', 'host'):
+        return f'drop {name}: season_source who must be team, league, coach or host (got {src.get("who")!r}): a report about a source is not one', None
+    if not str(src.get('text') or '').strip() or not iso(src.get('date')) or src['date'] > max(date, today()):
+        return f'drop {name}: season_source needs the words read (text) and their date (YYYY-MM-DD, not after today)', None
+    return None, f"season-ending, {src['who']} ({src['date']}): {src['text'].strip() if isinstance(src['text'], str) else src['text']}"
+
+
 # ---------------------------------------------------------------- parsing (Yahoo)
 
 
@@ -160,6 +244,12 @@ def kick_order(kick):
     day = ['Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Mon', 'Tue'].index(m.group(1))
     h = int(m.group(2)) % 12 + (12 if m.group(4) == 'pm' else 0)
     return day * 1440 + h * 60 + int(m.group(3))
+
+
+def started(kick):
+    """the host's kickoff cell says this game is over or under way ('Final W 3-0 ...', 'Q1 13:16, 0-0 @ Opp', 'Half, 7-3 ...', 'OT ...')."""
+    k = kick or ''
+    return bool(re.match(r'(Final|Q[1-5]\b|[1-5]?OT\b|Half|End\b)', k, re.I) or re.search(r'\b\d+-\d+ (?:vs|@) ', k))
 
 
 class League:
@@ -315,8 +405,33 @@ def vote(sa, sb, sigs):
     return wa, wb, n, det
 
 
+def close_band(a, b):
+    """a close call between two players: both services hold both, and they sit within BAND on either one or are ordered differently."""
+    ya, da, yb, db = a.get('y_wk'), a.get('ds_wk'), b.get('y_wk'), b.get('ds_wk')
+    if None in (ya, da, yb, db):
+        return False
+    return abs(ya - yb) <= BAND + 1e-9 or abs(da - db) <= BAND + 1e-9 or (ya - yb) * (da - db) < 0
+
+
+def ros_ahead(a, b):
+    """a leads b on both rest-of-season signals, all four numbers present."""
+    v = [a.get(x) for x in ROS_SIG] + [b.get(x) for x in ROS_SIG]
+    return None not in v and v[0] > v[2] and v[1] > v[3]
+
+
 def fmt(v, g=False):
     return '?' if v is None else (f'{v:.1f}' if g else f'{v:.2f}' if v < 100 else f'{v:.1f}')
+
+
+def pack(segs):
+    """lineup slots, several to a line, in a block."""
+    out, line = [], ''
+    for sg in segs:
+        if line and len(line) + 3 + len(sg) > 86:
+            out.append('  ' + line); line = sg
+        else:
+            line = (line + '   ' + sg) if line else sg
+    return out + (['  ' + line] if line else [])
 
 
 # ---------------------------------------------------------------- commands
@@ -377,6 +492,9 @@ def cmd_check(date):
                     lr['fail'].append(f'{kind}: {x[2]} expected {x[3]} got {x[4]} {x[6]}'.strip())
             # recount every section from the data itself, whatever the collector's own COV lines said
             secs = sections(t)
+            for x in cov:          # a pool page the collector lists must be in the data (a pass from before that page existed never lists it)
+                if kind == 'yahoo' and x[2].startswith('POOL') and x[2] not in secs:
+                    lr['fail'].append(f'yahoo: section "{x[2]}" is in the coverage and not in the data')
             for lab, rows in secs.items():
                 n_rows = sum(1 for l in rows if ' {' in l or re.match(r'^\S*\s*\|\s*\d+\s*\|', l))
                 floor = None
@@ -985,17 +1103,31 @@ def cmd_render(L, date, name=None):
     lg = League(L, date)
     over = calls.get('override', {})
     hold_ov = calls.get('hold_override', {})
-    lines = []
-    # moves
+    kb_err, kb_note = kb_age(date, calls.get('kb_override'))
+    if kb_err:
+        errs.append(kb_err)
+    why = calls.get('why', {})
+    notes = calls.get('notes', [])
+    # moves, replayed click by click from the host's roster: the free ones as listed, then the claims as listed (a claim
+    # lands overnight, so its drop frees nothing for a free move). A step is refused when it leaves too many active or in IR,
+    # when it adds past an untagged player in IR, or when it brings a player out of IR with no open spot.
+    moves = calls.get('moves', [])
     roster = dict(lg.R)
-    adds = []
-    for mv in calls.get('moves', []):
+    adds, drops, season = [], [], {}
+    cap, cap_src = roster_cap(lg)
+    m_ir = re.search(r'You have used \d+ of (\d+) IR positions', next((l for l in lg.ytext.split('\n') if l.startswith('HEADER:')), ''))
+    count = lambda ir: len([k for k, r in roster.items() if (r.get('slot') == 'IR') == ir])
+    for step, mv in sorted(enumerate(moves, 1), key=lambda x: bool(x[1].get('claim') and x[1].get('add'))):
+        act0, ir0 = count(False), count(True)
+        a, dname = mv.get('add'), mv.get('drop')
         if mv.get('from_ir'):   # a rostered player moved out of an IR slot onto the bench (counts as active again)
             src, r = lg.find(mv['from_ir'])
             if src != 'R' or r['key'] not in roster or roster[r['key']].get('slot') != 'IR':
                 errs.append(f"from_ir {mv['from_ir']}: not in an IR slot on the roster")
             else:
                 roster[r['key']] = dict(roster[r['key']], slot='BN')
+                if act0 >= cap:
+                    errs.append(f"step {step}: from_ir {mv['from_ir']} needs an open active spot, and {act0} of {cap} ({cap_src}) are filled at that point: free one first")
             continue
         if mv.get('to_ir'):   # a rostered player moved from BN into an IR slot, in its place in the order
             src, r = lg.find(mv['to_ir'])
@@ -1005,9 +1137,26 @@ def cmd_render(L, date, name=None):
                 errs.append(f"to_ir {mv['to_ir']}: tag {r.get('tag') or 'none'} is not IR-eligible")
             else:
                 roster[r['key']] = dict(roster[r['key']], slot='IR')
-            continue
-        a, dname = mv.get('add'), mv.get('drop')
+            a = dname = None
+        if dname:   # one click with its add, the drop first
+            src, r = lg.find(dname)
+            if src != 'R':
+                errs.append(f'drop {dname}: not on the roster')
+            else:
+                for h in holds:
+                    if hold_key(lg, h) == r['key'] and h['kind'] in ('drop', 'both') and dname not in hold_ov:
+                        errs.append(f'drop {dname}: HOLD ("{h["quote"]}") - needs hold_override with the user\'s words')
+                roster.pop(r['key'], None)
+                drops.append((dname, r))
+                said = [mv.get('drop_reason')] + [x for k, x in why.items() if key(k) == key(dname)] + [n for n in notes + calls.get('if', []) if names_him(n, dname)] + [x for k, x in why.items() if a and key(k) == key(a) and names_him(x, dname)]
+                if any(season_over(x) for x in said) or mv.get('season_source'):
+                    bad, ev = season_source(dname, mv.get('season_source'), date)
+                    if bad:
+                        errs.append(bad)
+                    season[dname] = ev
         if a:
+            for x in [r for r in roster.values() if r.get('slot') == 'IR' and not r.get('tag')]:   # moved out or dropped by now: no longer blocks
+                errs.append(f"step {step}: add {a}: IR slot holds {x['name']} with no IR tag at that point: the host blocks adds until he is moved out")
             src, r = lg.find(a)
             if src == 'R':
                 errs.append(f'add {a}: already on the roster')
@@ -1021,15 +1170,6 @@ def cmd_render(L, date, name=None):
                 if mv.get('ir') and (r.get('tag') or '') not in IR_TAGS:
                     errs.append(f'add {a} to IR: tag {r.get("tag") or "none"} is not IR-eligible')
                 roster[r['key']] = rr; adds.append(rr)
-        if dname:
-            src, r = lg.find(dname)
-            if src != 'R':
-                errs.append(f'drop {dname}: not on the roster')
-            else:
-                for h in holds:
-                    if hold_key(lg, h) == r['key'] and h['kind'] in ('drop', 'both') and dname not in hold_ov:
-                        errs.append(f'drop {dname}: HOLD ("{h["quote"]}") - needs hold_override with the user\'s words')
-                roster.pop(r['key'], None)
         if a and dname:
             sa_, sd_ = lg.find(a)[1], lg.find(dname)[1]
             if sa_ and sd_:
@@ -1040,22 +1180,22 @@ def cmd_render(L, date, name=None):
                         errs.append(f'add {a} over {dname}: loses {wb}-{wa} on {n} signals - needs override reason')
                 elif not mv.get('drop_reason'):
                     errs.append(f'drop {dname} ({sd_.get("pos")}) for {a} ({sa_.get("pos")}): cross-position, needs drop_reason')
-    cap, cap_src = roster_cap(lg)
-    act = len([k for k, r in roster.items() if r.get('slot') != 'IR'])
-    if act > cap:
-        errs.append(f'roster {act} active > the {cap}-player limit ({cap_src}): an add needs a drop')
-    if any(mv.get('ir') or mv.get('to_ir') for mv in calls.get('moves', [])):
-        m_ir = re.search(r'You have used \d+ of (\d+) IR positions', next((l for l in lg.ytext.split('\n') if l.startswith('HEADER:')), ''))
-        n_ir = len([k for k, r in roster.items() if r.get('slot') == 'IR'])
-        if not m_ir:
-            errs.append('an add to IR needs the IR slot count from the host header, and the pull has none')
-        elif n_ir > int(m_ir.group(1)):
-            errs.append(f'IR {n_ir} after the moves > the {m_ir.group(1)} IR slots: drop an IR player first')
-    if adds:
-        for d in lg.lineup:
-            if d['slot'] == 'IR' and d.get('key') in roster and roster[d['key']].get('slot') == 'IR' and not d.get('tag'):   # moved out by from_ir: no longer blocks
-                errs.append(f"IR slot holds {d['name']} with no IR tag: Yahoo blocks adds until he is moved out")
+        act1, ir1 = count(False), count(True)
+        if act1 > act0 and act1 > cap:
+            errs.append(f'step {step}: add {a}: {act1} active > the {cap}-player limit ({cap_src}) at that point: an add needs a drop')
+        if ir1 > ir0 and not m_ir:
+            errs.append(f"step {step}: {mv.get('to_ir') or a} to IR needs the IR slot count from the host header, and the pull has none")
+        elif ir1 > ir0 and ir1 > int(m_ir.group(1)):
+            errs.append(f"step {step}: {mv.get('to_ir') or a} to IR: {ir1} in IR > the {m_ir.group(1)} IR slots at that point: free one first")
     trade_lines = trade_check(lg, calls['trade'], cards, holds, over, hold_ov, errs) if calls.get('trade') else []
+    for n in (calls.get('trade') or {}).get('drops', []):   # a trade's drops carry no drop_reason: the why line and the notes are where one is said
+        src_ = calls['trade'].get('season_source')
+        src_ = src_.get(n) if isinstance(src_, dict) else None
+        if src_ or any(season_over(x) for x in [x for k, x in why.items() if key(k) == key(n)] + [x for x in notes + calls.get('if', []) if names_him(x, n)]):
+            bad, ev = season_source(n, src_, date)
+            if bad:
+                errs.append('trade ' + bad)
+            season[n] = ev
     do_lineup = 'lineup' in calls or not calls.get('trade')   # a trade-only render skips the lineup
     # lineup
     lu = calls.get('lineup', {})
@@ -1101,8 +1241,8 @@ def cmd_render(L, date, name=None):
     # signal votes: every starter in a hole slot and every add vs the alternatives on every signal
     holes = {d['slot'] for d in lg.lineup if d['slot'] not in ('BN', 'IR') and not (d.get('kick') or '').startswith('Final')   # a final game's slot is scored and locked
              and (d['name'] == '(Empty)' or 'Bye' in (d.get('kick') or '') or out_tag(d.get('tag')) or d.get('tag') == 'Q')}
-    started = {r['key'] for _, _, r in starters}
-    dec = []
+    started_keys = {r['key'] for _, _, r in starters}
+    dec, reads = [], {}                    # reads: the close-band reads behind a starter, by his name
     for s, nm, r in starters:
         moved = lg.R.get(r['key'], {}).get('slot') not in (s,)          # benched or new into this slot
         if (r.get('kick') or '').startswith('Final') and not moved:
@@ -1116,12 +1256,13 @@ def cmd_render(L, date, name=None):
         if len(present) < need and nm not in over:
             errs.append(f'{s} {nm}: only {len(present)} of 4 week signals present ({", ".join(SIGNAME[x] for x in present)}) - needs override')
         cand = candidates(lg, ELIG[s])
+        close = []                         # close calls among the same alternatives, locked games left out
         for kk, alt in lg.R.items():       # a current starter the calls bench is an alternative too
-            if alt.get('slot') not in ('BN', 'IR') and kk not in started and set(alt.get('pos_all', [])) & ELIG[s]:
+            if alt.get('slot') not in ('BN', 'IR') and kk not in started_keys and set(alt.get('pos_all', [])) & ELIG[s]:
                 cand.setdefault(kk, ('bench', alt))
         beaten = []
         for kk, (src, alt) in cand.items():
-            if kk in started or kk == r['key']:
+            if kk in started_keys or kk == r['key']:
                 continue
             if src == 'bench' and kk not in roster:
                 continue
@@ -1134,11 +1275,35 @@ def cmd_render(L, date, name=None):
             gap = [x for x in WEEK_SIG if sr.get(x) is None and asg.get(x) is not None]   # signals only the alternative has
             if (n >= 2 and wa > wb) or (gap and n >= 1 and wa >= wb):
                 beaten.append((alt['name'], wa, wb, n, src))
+            if s not in ('K', 'DEF') and not started(r.get('kick')) and not started(alt.get('kick')) and close_band(asg, sr):
+                close.append((asg['y_wk'] + asg['ds_wk'], alt, kk in roster, asg))
         txt = over.get(nm, '')
         for an, wa, wb, n, src in beaten:
             if surname(an) not in key(txt):
                 errs.append(f'{s} {nm}: {an} ({src}) beats him {wa}-{wb} on {n} week signals - name {an} in override["{nm}"] with the reason, or start {an}')
         card = card_for(cards, nm, date, errs) or {}
+        if close:                          # the close-band reads (references/lineups.md): the Injury Predictor row and Who Should I Start
+            close.sort(key=lambda x: -x[0])
+            need_vs = [x for x in close if x[2]][:2] or close[:1]      # the tool compares three players: the pick and two
+            who = ', '.join(f"{x[1]['name']} ({'bench' if x[2] else 'FA'}; Yahoo wk {fmt(x[3]['y_wk'])} / DS wk {fmt(x[3]['ds_wk'])})" for x in need_vs)
+            head = f"{s} {nm} (Yahoo wk {fmt(sr['y_wk'])} / DS wk {fmt(sr['ds_wk'])}): close call with {who}"
+            hi = max(date, today())
+            ip, ws = card.get('injury_predictor'), card.get('who_should_i_start')
+            ws = ws.get(L) if isinstance(ws, dict) else None
+            if not (isinstance(ip, dict) and str(ip.get('row') or '').strip() and read_between(ip.get('date'), date, hi)):
+                errs.append(f'{head}: his card needs "injury_predictor" {{date, row}}, read {date} to {hi}')
+                ip = None
+            if not (isinstance(ws, dict) and isinstance(ws.get('start'), str) and ws['start'].strip() and isinstance(ws.get('vs'), list) and read_between(ws.get('date'), date, hi)):
+                errs.append(f'{head}: his card needs "who_should_i_start" for {L} {{date, start, vs}}, read {date} to {hi}')
+                ws = None
+            else:
+                lack = [x[1]['name'] for x in need_vs if x[1]['key'] not in {key(str(v)) for v in ws['vs']}]
+                if lack:
+                    errs.append(f"{head}: Who Should I Start was read against {', '.join(map(str, ws['vs'])) or 'nobody'}; compare him with {', '.join(lack)} too")
+                if key(ws['start']) != r['key'] and not names_him(txt, ws['start']):
+                    errs.append(f"{head}: Who Should I Start starts {ws['start']} - name him in override[\"{nm}\"] with the reason, or start him")
+            if ip and ws:
+                reads[nm] = (who, ip, ws, key(ws['start']) != r['key'])
         dec.append((s, nm, sr, beaten, txt, card))
     # K and DEF are checked every pass: an incumbent starter (not held) vs the free agents on both engines
     kd = []
@@ -1146,20 +1311,29 @@ def cmd_render(L, date, name=None):
         if s not in ('K', 'DEF') or (r.get('kick') or '').startswith('Final') or any(d[1] == nm for d in dec) or any(hold_key(lg, h) == r['key'] for h in holds):
             continue                                                     # a kicker or defense whose game is over is scored and locked
         sr = lg.signals(r)
-        better = []
+        better, behind = [], []            # behind: better this week, behind the incumbent on both rest-of-season signals
         for kk, (src, alt) in candidates(lg, ELIG[s]).items():
             if src == 'bench' or kk in roster or (alt.get('status') or '') != 'FA' or out_tag(alt.get('tag')) or 'Bye' in (alt.get('kick') or '') or (alt.get('kick') or '').startswith('Final'):
                 continue
             asg = lg.signals(alt)
             wa, wb, n, det = vote(asg, sr, ['y_wk', 'ds_wk'])
             if wa == 2 or (wa == 1 and n == 1):          # better on both engines (or on the only one the starter has)
-                better.append((alt['name'], asg))
+                (behind if ros_ahead(sr, asg) else better).append((alt['name'], asg))
         txt = over.get(nm, '')
         for an, asg in better:
             if surname(an) not in key(txt):
                 errs.append(f'{s} {nm} (Yahoo wk {fmt(sr.get("y_wk"))} / DS wk {fmt(sr.get("ds_wk"))}): free agent {an} ({fmt(asg.get("y_wk"))} / {fmt(asg.get("ds_wk"))}) is better on both engines - name {an} in override["{nm}"] with the reason, or add and start {an}')
-        if better:
-            kd.append((s, nm, sr, better, txt))
+        if better or behind:
+            kd.append((s, nm, sr, better, behind, txt))
+    ros_drop = {}                          # an added kicker or defense whose dropped unit leads it rest of season on both services
+    for a in [x for x in adds if x.get('pos') in ('K', 'DEF')]:
+        for dname, d in drops:
+            if d.get('pos') == a['pos'] and ros_ahead(lg.signals(d), lg.signals(a)):
+                sa, sd = lg.signals(a), lg.signals(d)
+                txt = ' '.join(str(v) for k, v in over.items() if key(k) == key(a['name']) or (lg.find(k)[1] or {}).get('key') == a['key'])
+                ros_drop.setdefault(a['key'], []).append((f"{d['name']} leads {a['name']} rest of season on both (Yahoo {fmt(sd['y_ros'])} v {fmt(sa['y_ros'])}, DS {fmt(sd['ds_ros'])} v {fmt(sa['ds_ros'])})", txt))
+                if not (names_him(txt, dname) or names_him(txt, d['name'])):
+                    errs.append(f"add {a['name']} / drop {dname}: {ros_drop[a['key']][-1][0]} - name {d['name']} in override[\"{a['name']}\"] with the reason, or keep him")
     add_over = {}
     for a in adds:
         card_for(cards, a['name'], date, errs)
@@ -1202,9 +1376,14 @@ def cmd_render(L, date, name=None):
                 E.append('     ' + mv['_vote'])
             if mv.get('drop_reason'):
                 E.append('     drop: ' + mv['drop_reason'])
+            if dn and season.get(dn):
+                E.append(f'     drop {dn}: {season[dn]}')
+            for l_, txt in (ros_drop.get(ra['key'], []) if ra else []):
+                E.append(f'     {l_}. Why: {txt}')
             if a and ra and add_over.get(ra['name']):
                 E.append(f"     free agents who win more of the 6 signals: {', '.join(add_over[ra['name']])}. Why {a}: {over.get(a) or over.get(ra['name'])}")
     E.extend(trade_lines)
+    E.extend(f'  drop {n}: {season[n]}' for n in (calls.get('trade') or {}).get('drops', []) if season.get(n))
     if do_lineup:
         E.append('LINEUP')
     order = []
@@ -1222,11 +1401,22 @@ def cmd_render(L, date, name=None):
             E.append(f"     role ({card.get('asof')}): {card.get('role')}  [read: {'; '.join(card.get('sources', []))}]")
             if beaten:
                 E.append(f"     over {', '.join(b[0] for b in beaten)} (they win more signals): {txt}")
+            if nm in reads:
+                who, ip, ws, split = reads[nm]
+                E.append(f"     close call with {who}")
+                E.append(f"     Injury Predictor ({ip['date']}): {ip['row']}")
+                E.append(f"     Who Should I Start ({ws['date']}; with {', '.join(map(str, ws['vs']))}): starts {ws['start']}" + (f". Why {nm}: {txt}" if split else ''))
             if nm in calls.get('fallback', {}):
                 E.append(f"     fallback: {calls['fallback'][nm]}")
-    for s, nm, sr, better, txt in kd:
+    kept = {nm: '; '.join(f"free agent {an} is ahead this week (Yahoo {fmt(x.get('y_wk'))} v {fmt(sr.get('y_wk'))}, DS {fmt(x.get('ds_wk'))} v {fmt(sr.get('ds_wk'))}) and behind rest of season (Yahoo {fmt(x['y_ros'])} v {fmt(sr['y_ros'])}, DS {fmt(x['ds_ros'])} v {fmt(sr['ds_ros'])})" for an, x in behind) for s, nm, sr, better, behind, txt in kd if behind}
+    for s, nm, sr, better, behind, txt in kd:
+        if behind:
+            E.append(f"  {s} {nm} kept: {kept[nm]}" + (f". {txt}" if txt and not better else ''))
+        if not better:
+            continue
         E.append(f"  {s} {nm} (Yahoo wk {fmt(sr.get('y_wk'))} / DS wk {fmt(sr.get('ds_wk'))}) over free agents better on both engines, " + ', '.join(f"{an} ({fmt(asg.get('y_wk'))} / {fmt(asg.get('ds_wk'))})" for an, asg in better) + f": {txt}")
-    for n in calls.get('notes', []):
+    notes = notes + [kb_note] if kb_note else notes
+    for n in notes:
         E.append('  note: ' + n)
     ev_text = '\n'.join(E)
     # the block the user reads: clicks first, the lineup, conditions, one line of why each; lines kept short
@@ -1238,7 +1428,6 @@ def cmd_render(L, date, name=None):
         when = dt.strftime('%a ') + str(int(dt.strftime('%I'))) + dt.strftime(':%M %p')
     except ValueError:
         pass
-    why = calls.get('why', {})
     tg = lambda r: f"{r.get('team')} {r.get('pos')}" if r else '?'
     B = [f'{L} · week {week} · data {when} · {lc.get("rivals")}/{cfg()[L]["teams"] - 1} rivals read ✓']
     if calls.get('moves'):
@@ -1268,7 +1457,6 @@ def cmd_render(L, date, name=None):
             if '[read:' not in t:
                 B += wrap(re.sub(r'^TRADE with ', 'with ', t.strip()), '  ', '     ')
     if do_lineup:
-        lab = {'W/R/T': 'FLEX', 'Q/W/R/T': 'SFLEX'}
         segs = []
         for s in order:
             nms = []
@@ -1276,18 +1464,10 @@ def cmd_render(L, date, name=None):
                 r = roster.get(key(nm)) or lg.find(nm)[1] or {}
                 star = '*' if lg.R.get(r.get('key'), {}).get('slot') != s else ''
                 nms.append(star + nm + (f" ({r['tag']})" if r.get('tag') else ''))
-            segs.append(f"{lab.get(s, s):<5} " + ' · '.join(nms))
-        B += ['', 'START  (* = change)']
-        line = ''
-        for sg in segs:
-            if line and len(line) + 3 + len(sg) > 86:
-                B.append('  ' + line); line = sg
-            else:
-                line = (line + '   ' + sg) if line else sg
-        if line:
-            B.append('  ' + line)
+            segs.append(f"{FLEX_LAB.get(s, s):<5} " + ' · '.join(nms))
+        B += ['', 'START  (* = change)'] + pack(segs)
         dropped = {lg.find(mv['drop'])[1]['key'] for mv in calls.get('moves', []) if mv.get('drop') and lg.find(mv['drop'])[1]}
-        benched = [d['name'] for k, d in lg.R.items() if d.get('slot') not in ('BN', 'IR') and k not in started and k not in dropped]
+        benched = [d['name'] for k, d in lg.R.items() if d.get('slot') not in ('BN', 'IR') and k not in started_keys and k not in dropped]
         if benched:
             B += wrap('to the bench: ' + ', '.join(benched))
     conds = [f"{nm}: {t}" for nm, t in calls.get('fallback', {}).items()] + list(calls.get('if', []))
@@ -1304,8 +1484,8 @@ def cmd_render(L, date, name=None):
         if a['name'] not in {w[0] for w in W}:
             sa = lg.signals(a)
             W.append((a['name'], why.get(a['name']) or ' · '.join(f"{SHORT[x]} {fmt(sa.get(x))}" for x in WEEK_SIG + ROS_SIG), add_over.get(a['name'], [])))
-    for s, nm, sr, better, txt in kd:
-        W.append((nm + ' kept', why.get(nm) or 'free agents ahead this week on both engines', [b[0] for b in better]))
+    for s, nm, sr, better, behind, txt in kd:
+        W.append((nm + ' kept', '; '.join(x for x in (why.get(nm) or ('free agents ahead this week on both engines' if better else ''), kept.get(nm)) if x), [b[0] for b in better]))
     if W:
         B += ['', 'WHY']
         for nm, t, alts in W:
@@ -1313,8 +1493,9 @@ def cmd_render(L, date, name=None):
                 continue
             seen_w.add(nm)
             alts = [re.sub(r' \d+-\d+$', '', x) for x in alts]          # add_over carries 'Name 4-2'
-            B += wrap(f"{nm}: {t}" + (f" (signals favor {', '.join(alts)}; the reason is in the evidence)" if alts else ''), '  · ', '    ')
-    notes = calls.get('notes', [])
+            tool = reads[nm][2]['start'] if nm in reads and reads[nm][3] else ''
+            tail = ([f"signals favor {', '.join(alts)}"] if alts else []) + ([f'Who Should I Start has {tool}'] if tool else [])
+            B += wrap(f"{nm}: {t}" + (f" ({'; '.join(tail)}; the reason is in the evidence)" if tail else ''), '  · ', '    ')
     if notes:
         B += ['', 'NOTE']
         for n in notes:
@@ -1326,7 +1507,10 @@ def cmd_render(L, date, name=None):
     B += ['', 'evidence: ' + evp.replace(os.path.expanduser('~'), '~', 1)]
     body = '\n'.join(B)
     h = hashlib.sha256(body.encode()).hexdigest()[:8]
-    json.dump({'league': L, 'name': name, 'date': date, 'hash': h, 'ts': int(time.time()), 'text': body, 'evidence': ev_text}, open(os.path.join(p, 'renders', name + '.json'), 'w'), indent=1)
+    named = [n for ns in lu.values() for n in ns] + [mv[k] for mv in moves for k in ('add', 'drop', 'to_ir', 'from_ir') if mv.get(k)]
+    keys = {n: lg.find(n)[1]['key'] for n in named if lg.find(n)[1]}      # what `readback` compares the host's rows with
+    json.dump({'league': L, 'name': name, 'date': date, 'hash': h, 'ts': int(time.time()), 'text': body, 'evidence': ev_text,
+               'lineup': lu if do_lineup else {}, 'moves': [{k: v for k, v in mv.items() if not k.startswith('_')} for mv in moves], 'keys': keys}, open(os.path.join(p, 'renders', name + '.json'), 'w'), indent=1)
     print(body)
     print(f'gate ✓ {name} {h}')
 
@@ -1464,7 +1648,7 @@ def cmd_watch(date):
     for fn in sorted(os.listdir(os.path.join(p, 'renders'))) if os.path.isdir(os.path.join(p, 'renders')) else []:
         if fn.endswith('.json'):
             r = jload(os.path.join(p, 'renders', fn))
-            if r.get('league') and r.get('ts', 0) >= renders.get(r['league'], {}).get('ts', 0) and 'trade' not in r.get('name', '').lower():
+            if r.get('league') and r.get('kind') != 'readback' and r.get('ts', 0) >= renders.get(r['league'], {}).get('ts', 0) and 'trade' not in r.get('name', '').lower():
                 renders[r['league']] = r
     out = [f'# Watch list, week {jload(os.path.join(p, "manifest.json"), {}).get("week", "?")} (pass {date})', '',
            'Every waiver row gets an explicit claim-or-wait call with its priority cost: a player with real',
@@ -1527,6 +1711,97 @@ def cmd_watch(date):
               open(os.path.join(p, 'renders', 'watch.json'), 'w'), indent=1)
     print(body)
     print(f'gate ✓ watch {h}')
+
+
+def cmd_readback(L, date, name=None):
+    """the host's lineup, as gate-status.js read it, against the latest render of NAME: its lineup slot by slot and its moves.
+    Prints a stamped block (renders/readback-NAME.json), so the read can be pasted verbatim past the Stop hook."""
+    name = name or L
+    if L not in cfg():
+        die(f'readback: no league {L} in leagues.json')
+    p = pdir(date)
+    if not os.path.isdir(os.path.join(p, 'data')):
+        die(f'readback: no pass {date}')
+    k = f'gate_{date}_status_{L}'
+    fp = os.path.join(p, 'data', k + '.txt')
+    if READER:
+        if os.path.exists(fp):
+            os.remove(fp)                          # an earlier read never stands in for one the reader did not copy
+        try:
+            subprocess.run(READER.split() + [k, os.path.join(p, 'data'), YAHOO], capture_output=True, text=True)
+        except OSError as e:
+            die(f'readback: the reader did not run ({e})')
+    if not os.path.exists(fp):
+        die(f'readback: no host read for {L} ({k}): paste gate-status.js, then run this again')
+    with open(fp, encoding='utf-8', errors='replace') as f:
+        t = f.read()
+    head = re.search(r'^# (\S+) status .* week (\d+) - pulled ', t, re.M)
+    ts, n = re.search(r'^TS: (\d+)$', t, re.M), re.search(r'^ROWS: (\d+)$', t, re.M)
+    week = jload(os.path.join(p, 'manifest.json'))['week']
+    bad = re.findall(r'^PARSE FAILED.*$', t, re.M)
+    rows = []
+    for l in t.split('\n'):
+        if not l.startswith('slot:'):
+            continue
+        d = {'slot': l.split(' | ')[0][5:], 'name': '(Empty)', 'key': None, 'tag': ''} if l.split(' | ')[1:2] == ['(Empty)'] else yrow(l)
+        if not d or (d['key'] and (d['pos'] not in ELIG or not d['team'])):
+            bad.append('row not read: ' + l[:80])
+        else:
+            rows.append(d)
+    if not (head and ts and n) or head.group(1) != L:
+        bad.append(f'not a whole {L} read (heading, time or row count missing)')
+    elif int(n.group(1)) != len(rows):
+        bad.append(f'{len(rows)} rows of {n.group(1)}')
+    elif head.group(2) != str(week):
+        bad.append(f'week {head.group(2)}, and the pass is week {week}')
+    elif sorted(d['slot'] for d in rows if d['slot'] not in ('BN', 'IR')) != sorted(cfg()[L]['slots']):
+        bad.append('starting slots differ from leagues.json')
+    if bad:
+        die(f'readback: the host read for {L} is not usable: ' + '; '.join(bad[:4]) + ' (run gate-status.js again)')
+    tz = _gconf().get('tz')
+    if tz:
+        from zoneinfo import ZoneInfo
+    dt = datetime.datetime.fromtimestamp(int(ts.group(1)), ZoneInfo(tz) if tz else None)
+    when = dt.strftime('%a ') + str(int(dt.strftime('%I'))) + dt.strftime(':%M %p')
+    age = (time.time() - int(ts.group(1))) / 60
+    if not -1 <= age <= READBACK_MAX:
+        die(f'readback: the host read for {L} is from {when}, {age:.0f} minutes ago (limit {READBACK_MAX}): run gate-status.js again')
+    rec = jload(os.path.join(p, 'renders', name + '.json'), {'league': None})
+    if rec['league'] != L:
+        die(f'readback: no render of {name} for {L} in pass {date}')
+    lu, moves, keys = rec.get('lineup') or {}, rec.get('moves') or [], rec.get('keys') or {}
+    if not (lu or moves):
+        die(f'readback: the render of {name} carries no lineup and no moves (a trade alone, or from before this version: render it again)')
+    where = {d['key']: d['slot'] for d in rows if d['key']}
+    names = {d['key']: d['name'] for d in rows if d['key']}
+    names.update({v: x for x, v in keys.items()})
+    diffs = []
+    for s in lu:
+        host = [d['key'] for d in rows if d['slot'] == s]
+        block = [keys.get(x) for x in lu[s]]
+        miss, extra = [x for x in block if x not in host], [x for x in host if x not in block]
+        diffs += [f"{FLEX_LAB.get(s, s)}: the block has {names.get(b, b)}, the host has {names.get(x) or '(Empty)'}" for b, x in zip(miss, extra)]
+    want = {}                                      # each moved player's end state, in the order the moves land
+    for mv in sorted(moves, key=lambda x: bool(x.get('claim') and x.get('add'))):
+        cl = ' (a claim lands overnight)' if mv.get('claim') and mv.get('add') else ''
+        for f_, st in (('drop', 'gone'), ('add', 'IR' if mv.get('ir') else 'on'), ('to_ir', 'IR'), ('from_ir', 'active')):
+            if mv.get(f_):
+                want[keys.get(mv[f_]) or mv[f_]] = (st, {'to_ir': 'to IR', 'from_ir': 'from IR'}.get(f_, f_), mv[f_], cl)
+    for kk, (st, verb, nm, cl) in want.items():
+        at = where.get(kk)
+        if (at is not None) if st == 'gone' else at is None if st == 'on' else at != 'IR' if st == 'IR' else at in (None, 'IR'):
+            diffs.append(f"{verb} {nm}: " + (f'still on the roster ({at})' if st == 'gone' else 'not on the roster' if at is None else f'he is in {at}') + cl)
+    segs = []
+    for s in dict.fromkeys(cfg()[L]['slots']):
+        segs.append(f"{FLEX_LAB.get(s, s):<5} " + ' · '.join(d['name'] + (f" ({d['tag']})" if d['tag'] else '') for d in rows if d['slot'] == s))
+    B = [f'{L} · week {week} · read back from the host {when} · block {name} {rec["hash"]}', ''] + pack(segs)
+    B += [''] + (['  · ' + x for x in diffs] or [f'matches the block {rec["hash"]} ✓'])
+    body = '\n'.join(B)
+    h = hashlib.sha256(body.encode()).hexdigest()[:8]
+    json.dump({'league': L, 'name': f'readback-{name}', 'kind': 'readback', 'date': date, 'hash': h, 'ts': int(time.time()), 'text': body},
+              open(os.path.join(p, 'renders', f'readback-{name}.json'), 'w'), indent=1)
+    print(body)
+    print(f'gate ✓ readback-{name} {h}')
 
 
 def cmd_close(date):
@@ -1713,6 +1988,8 @@ def main():
         return cmd_board(rest[0], date)
     if c == 'render':
         return cmd_render(rest[0], date, rest[1] if len(rest) > 1 else None)
+    if c == 'readback':
+        return cmd_readback(rest[0], date, rest[1] if len(rest) > 1 else None)
     if c == 'trades':
         return cmd_trades(rest[0], date, int(rest[1]) if len(rest) > 1 else 8)
     if c == 'watch':

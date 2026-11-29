@@ -343,8 +343,11 @@ the procedure:
 0. Tables: `python3 build/pull-list.py --dir . --week N` names the weekly set (the
    in-season pages the games change: advanced passing and rushing, team advanced, red
    zone, team offense and defense, Next Gen Stats, TeamRankings, the Draft Sharks
-   points-allowed and usage tables); the browser pulls them; `--check` must pass. Annual
-   articles are pulled once when they publish; prior seasons never again. A new season
+   points-allowed and usage tables); the browser pulls them; `--check` must pass: it also
+   refuses a weekly table whose newest `pulled YYYY-MM-DD` header date is not within seven days
+   of today (`--date` overrides today) or that carries none, and lists each with its date, so
+   a table is pulled again rather than refreshed from. The season-start check (`--annual` with
+   no `--week`) asks for presence only. Annual articles are pulled once when they publish; prior seasons never again. A new season
    starts as the build does:
    `data/teams.md`, then the annual and prior-season pulls, then the weekly set as soon
    as a week is played, with last season's in-season tables kept under their season name.
@@ -378,8 +381,8 @@ the procedure:
 6. Overlay (the user's browser, no agent): for every absence plan settled and every caller
    change, read the engine's current value and rest-of-season projection and write the gap
    into the team's Watch list. Nothing is written back into the engine.
-7. Log one line in refresh-log.md: date, trigger, items, cells changed, high-impact
-   checked, plans settled, searches.
+7. Log one line in refresh-log.md, starting `- YYYY-MM-DD` (the gate reads the newest): trigger,
+   items, cells changed, high-impact checked, plans settled, searches.
 
 The pre-draft sweep in section 6 step 9 becomes: refresh, then search only for what is
 newer than the refresh, within the step's own recency window, and read every target

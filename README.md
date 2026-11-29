@@ -97,14 +97,15 @@ written for Yahoo Fantasy with Draft Sharks; nothing about your leagues ships in
 
 The skill itself needs no shell, interpreter, or particular operating system: it is a skill
 file, its reference files, and a manifest. The in-season gate (`scripts/gate.py`, three page
-collectors run in the browser, and a Stop hook that runs `gate.py` through `sh` and Python 3.9
+collectors and a read-back reader run in the browser, and a Stop hook that runs `gate.py` through `sh` and Python 3.9
 or later) does nothing until you create a gate home; see "The pre-delivery gate" above. Eleven
 other optional scripts ship with it (Python 3.8 or later, nothing else; the skill copies each one beside the files it reads,
 ten of them into the knowledgebase's `build/` folder, and runs them from there, and
 without Python it reports the joins as not built rather than having an agent write
 them): `scripts/pull-list.py` names the source
 tables the knowledgebase keeps, their cadence and the columns kept at pull time, and
-refuses a run until they are present; `scripts/kb-lint.py` enforces the profile
+refuses a run until they are present and each weekly one was pulled within seven days;
+`scripts/kb-lint.py` enforces the profile
 templates (headings, table headers, column counts, no source lists, no gap or method
 notes), deriving the two parts of the shape that name a season from the files themselves
 unless `--season` is given, so no script needs editing when a new season starts, and every build

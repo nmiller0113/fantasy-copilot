@@ -8,7 +8,7 @@ window.DLOG = []; window.DDONE = false;
 window.DP = (async () => {
   const C = window.GATE_DS;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const cl = s => (s || '').replace(/[=;]/g, ' ').replace(/[-]/g, '').replace(/\s+/g, ' ').trim();
+  const cl = s => (s || '').replace(/[=;]/g, ' ').replace(/[-]/g, '').replace(/\s+/g, ' ').trim();
   const frame = () => { const f = document.createElement('iframe'); f.style.cssText = 'width:1400px;height:900px;position:fixed;left:-6000px;top:0'; document.body.appendChild(f); return f; };
   const load = (f, url, ms = 30 * 1000) => new Promise(res => { let done = false; f.onload = () => { if (!done) { done = true; res(true); } }; setTimeout(() => { if (!done) { done = true; res(false); } }, ms); if (url) f.src = url; });
   const waitFor = async (fn, ms = 15 * 1000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { if (fn()) return true; } catch (e) {} await sleep(500); } return false; };
@@ -24,10 +24,14 @@ window.DP = (async () => {
       out.push(`# ${k} DS ${ds} - pulled ${new Date().toLocaleString('en-US')}`);
       // dashboard + sync
       let ok = await load(f, `/league/team-dashboard/${ds}`);
-      await waitFor(() => /Synced:/.test(f.contentDocument.body.innerText) && f.contentDocument.querySelectorAll('table').length > 1);
+      // the page first paints the stamp it cached (a league synced minutes ago reads days old) and refreshes it seconds later:
+      // wait for a fresh stamp beside the tables, then let the paint settle; the coverage line below still decides
+      const stamp = () => (f.contentDocument.body.innerText.replace(/\s+/g, ' ').match(/Synced:.{0,30}/) || [''])[0];
+      await waitFor(() => FRESH.test(stamp()) && f.contentDocument.querySelectorAll('table').length > 1, 30 * 1000);
+      await sleep(1500);
       // DS syncs rosters through the top-level page (the button posts the Yahoo rosters the page reads),
       // so the sync is done per league in the tab BEFORE this collector; here it is only verified.
-      const synced = ((f.contentDocument.body.innerText.match(/Synced:[\s\S]{0,30}/) || [''])[0]).replace(/\s+/g, ' ');
+      const synced = stamp();
       COV('ds sync', 'synced under 60 minutes ago', synced.slice(0, 40), FRESH.test(synced), FRESH.test(synced) ? '' : 'run Update Rosters on this dashboard in the tab, then re-run');
       const bt = f.contentDocument.body.innerText;
       out.push('SYNC: ' + synced);

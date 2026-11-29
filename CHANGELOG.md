@@ -5,6 +5,58 @@ commit that declared it, and a GitHub release carrying this same text. The versi
 lives only in `.claude-plugin/plugin.json`. Minor bump: the skill's rules changed. Patch:
 everything else.
 
+## [1.56.0] - 2026-11-29
+
+**A call goes out on a fresh knowledgebase, with its close-call reads done, in an order the host will accept, and what
+the host shows afterwards reaches you as a checked block.**
+Rules that lived in the reference pages and were skipped under time pressure are now refusals: the knowledgebase
+refresh, the two reads a close call requires, the primary source behind a season-ending release, the rest-of-season read
+on a one-week kicker or defense swap. The user, on the whole list: "I've been telling you I want this right for months
+now."
+
+### Added
+- **Knowledgebase age.** With `kb` (the knowledgebase folder) in `config.json`, `render` refuses a call when the newest
+  dated line of `refresh-log.md` is more than `kb_max_age_days` (default 2) before the pass, or cannot be read, and names
+  the last refresh. `"kb_override": "<reason>"` in the calls file lets it through and prints the date and the reason in
+  the block's NOTE. Without `kb` nothing changes.
+- **Close-call reads.** A contested starter (not a kicker or defense) who sits within a point of an available
+  alternative on either service's week projection, or whom the two services order differently, needs the engine's Injury
+  Predictor row and Who Should I Start on his card, dated from the pass to today and compared with every close bench
+  alternative (at most two, the tool's limit) or, with none, the best close free agent. A tool that starts someone else
+  is named in `override` and in the block's reason line. Players whose games have started are left out.
+- **Read-backs.** `gate-status.js` reads every row of every league's team page and calls nothing clean that did not
+  parse; `gate.py readback LEAGUE [NAME]` compares that read (at most 15 minutes old) with the rendered lineup and moves
+  and prints a stamped block, `matches the block <hash>` or one line per difference. The Stop hook accepts it verbatim
+  and rejects an edited copy, so saying what the host shows no longer trips it; the hook itself is unchanged.
+- **Season-ending releases.** A drop called season-ending carries `season_source`: the team's, league's, coach's or
+  host's own words, dated, printed in the evidence. The wordings it reads, and the denials it lets through, are listed
+  in `references/gate.md`; any other denial is reworded, since it fails closed.
+- **Rest of season on kickers and defenses.** The collector reads the host's kicker pool by rest-of-season projection
+  (a pass collected before this version still passes `check`). An add that drops a kicker or defense ahead of it on both
+  rest-of-season projections needs an `override` naming the dropped one.
+- **Table age.** `pull-list.py --check` also fails a weekly table whose newest pull date is not within seven days of
+  today (`--date` overrides today) or that carries none, and lists it with its date. Copy the script into the
+  knowledgebase's `build/` folder again.
+
+### Changed
+- **Moves are checked at every step.** Roster size, IR capacity, the untagged player in an IR slot and the open spot a
+  move out of IR needs were checked on the end state, so an order the host refuses could pass. The moves are now replayed
+  click by click from the host's roster, free moves first and claims after (a claim lands overnight), an add and its drop
+  as one click with the drop first, and an error names the step and the player. A roster already over the limit is
+  refused only when a step adds to it.
+- **A kept kicker or defense** that a free agent beats on both engines this week needs no override when it is ahead on
+  both rest-of-season projections: the block says the free agent is ahead this week and behind rest of season, with the
+  numbers.
+- **The game-day pass** (`references/lineups.md`) starts its knowledgebase source with the refresh, and where the refresh
+  is scripted as a workflow the pass calls it without asking for a separate go.
+
+### Fixed
+- **Draft Sharks collector.** The dashboard first paints the sync stamp it cached, days old for a league synced minutes
+  earlier, and refreshes it seconds later, so a synced league failed coverage. The collector now waits up to 30 seconds
+  for a fresh stamp beside the tables, then a moment more, before it reads.
+- **The same collector stripped every hyphen** where it means to strip the host's icon glyphs, so a matchup of -40% was
+  saved as 40% and a hyphenated name lost its hyphen. It strips the glyphs again.
+
 ## [1.55.2] - 2026-11-27
 
 **A starter whose game is over is never compared against anyone.**
