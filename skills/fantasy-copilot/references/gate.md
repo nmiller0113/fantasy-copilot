@@ -32,7 +32,10 @@ in the user's home folder. With no gate home the hook does nothing.
   receives the key prefix, the output folder and the site origin), and optionally `tz` (the
   time zone that decides a pass's date; local time otherwise), `kb` (the knowledgebase folder,
   the one that holds `refresh-log.md`) and `kb_max_age_days` (how many days before the pass its
-  last refresh may be; default 2, the sweep window of `references/lineups.md`).
+  last refresh may be; default 2, the sweep window of `references/lineups.md`), and
+  `waiver_night` (a weekday such as `Tue`: on that day `render` refuses a lineup unless the
+  calls file's `"lineup_asked"` quotes the user's own words asking for one, which must name a
+  lineup, a start or a sit, and the Stop hook refuses a pasted lineup block rendered without them).
 
 ## A pass
 
@@ -70,7 +73,8 @@ in the user's home folder. With no gate home the hook does nothing.
    (`TRADE OFFER from <manager> (they sent it) · call: decline`, `TRADE PROPOSAL to <manager>
    (not sent) · call: don't send`), so the header never reads as an instruction the call
    does not give.
-   One card per player means the same evidence in every league.
+   One card per player means the same evidence in every league. A defense's card serves every
+   one-team spelling of it (city, nickname or code); a city two teams share matches neither.
    A card read after the pass's data date (a later news read) counts as fresh: its as-of date
    may run from three days before the pass to today.
    On waiver night the calls file carries `"waiver_only": true` (`references/waivers.md`): the block then prints the
@@ -78,7 +82,9 @@ in the user's home folder. With no gate home the hook does nothing.
    room, IR slots step by step, holds, the add against the other free agents, a role card per add); the lineup checks
    do not (filled slots, byes, lock order, contested starters, close-call reads), and the header says "waiver moves
    only". A waiver-only file needs at least one add (a claim or a free add) and cannot carry a trade: a drop or an IR
-   move with nothing coming in is refused, because it is not a waiver move.
+   move with nothing coming in is refused, because it is not a waiver move. A pool player still on waivers is
+   added by claim (`"claim": true`) or, when his waivers end no later than his game this week, by `"flip": true`:
+   a free add at the flip with no claim, which the block marks as one another manager can take first.
    IR slots are moves in the calls file, in click order: `{"to_ir": NAME}` moves a rostered
    player into an IR slot (his tag must be one the host lets into IR), `{"from_ir": NAME}`
    moves one back to the bench, and an add with `"ir": true` lands straight in an IR slot.

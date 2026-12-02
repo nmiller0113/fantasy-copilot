@@ -29,7 +29,10 @@ the lineup pass once the practice reports start. A league gets a block only when
 add at the flip (`render` refuses a waiver-only block with no add). A drop or an IR fix goes in only as the room an add
 in the same block needs, which the copilot checks itself; with no add in a league that night, the IR fix and its drop
 wait for the lineup pass, since the player it would cut may still be needed (a backup who starts if the questionable
-starter sits). The block lists: any IR-slot fix with its drop; the claims in filing order, each with its drop
+starter sits). On the weekday the gate home's config names as `waiver_night`, `render` refuses a lineup
+unless the user's own words asking for one are quoted in `"lineup_asked"`: a question about byes, injuries or holes
+that night is answered with waiver-only blocks for the leagues where a pickup fills the hole, and a hole the bench
+covers gets no block. A free add at the flip is written `"flip": true` (`references/gate.md`). The block lists: any IR-slot fix with its drop; the claims in filing order, each with its drop
 and the fallback if it loses; the free adds at the flip. The rounds follow the order above,
 every league's claims before the flip and every league's free adds at it. Lineups, pivots and
 bench verdicts belong to the lineup pass (`references/lineups.md`) and stay out of the

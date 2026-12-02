@@ -72,6 +72,63 @@ def def_key(name):
     return None
 
 
+DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+# the user's own words asking for a lineup on waiver night name one: a lineup, start/sit, starters, who to start, sit
+LINEUP_WORDS = re.compile(r"\b(line[\s-]?ups?|start\s*/\s*sit|start(?:s|ers?)|who (?:do i|should i|to) start|sit)\b", re.I)
+START_NAME = re.compile(r"\b(?i:start)\s+[A-Z]")   # "should I start Corum": start followed by a name ("start with ..." is not)
+
+
+def lineup_words(s):
+    return bool(LINEUP_WORDS.search(s) or START_NAME.search(s))
+
+
+def waiver_night():
+    """config.json "waiver_night" (a weekday such as "Tue") when today is that day, 'bad' for a value that is not a
+    weekday, else None. On that day the user wants pickups only: a lineup needs his words asking for one."""
+    wn = _gconf().get('waiver_night')
+    if wn is None:
+        return None
+    if wn not in DAYS:
+        return 'bad'
+    return wn if DAYS[datetime.date.fromisoformat(today()).weekday()] == wn else None
+
+
+def def_codes(name):
+    """the team codes a defense name (city, nickname, code, or both) can mean; two for a shared city."""
+    n = name.strip().lower()
+    out = set()
+    for code, words in NFL.items():
+        nick, city = words.split(' ', 1)
+        if n in (nick.lower(), city.lower(), code.lower(), (city + ' ' + nick).lower()):
+            out.add(code)
+    return out
+
+
+def flip_problem(r, date):
+    """why a free add at the flip (no claim) is not possible for this pool player, or None: he must be on waivers with a
+    date (the host's 'W (Mon D)'), and his waivers must end no later than his game this week."""
+    st = r.get('status') or ''
+    if st == 'FA':
+        return 'already a free agent: a plain add, not "flip"'
+    m = re.match(r'W \((\w{3}) (\d{1,2})\)$', st)
+    if not m:
+        return f'status {st or "?"}: "flip" needs a waiver date (W (Mon D))'
+    d0 = datetime.date.fromisoformat(date)
+    try:
+        end = datetime.datetime.strptime(f'{m.group(1)} {m.group(2)} {d0.year}', '%b %d %Y').date()
+    except ValueError:
+        return f'status {st}: unreadable waiver date'
+    if end < d0 - datetime.timedelta(days=180):     # a December pass reading a January date
+        end = end.replace(year=d0.year + 1)
+    km = re.match(r'(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b', r.get('kick') or '')
+    if not km:
+        return f'kickoff {r.get("kick") or "?"}: "flip" needs his game this week, after his waivers end'
+    kick = d0 + datetime.timedelta(days=(DAYS.index(km.group(1)) - d0.weekday()) % 7)
+    if kick < end:
+        return f'his waivers end {end:%a %b} {end.day}, after his game ({kick:%a %b} {kick.day}): claim him instead'
+    return None
+
+
 def today():
     tz = _gconf().get('tz')
     if tz:
@@ -1070,6 +1127,9 @@ def card_for(cards, nm, date, errs):
     """the player's role card (looked up by key, not spelling); records a failure when missing, unsourced or stale."""
     byk = {key(k): v for k, v in cards.items() if isinstance(v, dict)}
     c = byk.get(key(nm))
+    if not c and len(def_codes(nm)) == 1:   # a defense's card under its city, nickname or code serves every spelling
+        code = next(iter(def_codes(nm)))
+        c = next((v for k, v in cards.items() if isinstance(v, dict) and def_codes(k) == {code}), None)
     lo = (datetime.date.fromisoformat(date) - datetime.timedelta(days=3)).isoformat()
     if not c or not c.get('sources') or not c.get('role'):
         errs.append(f'{nm}: no role card with read sources in cards.json'); return None
@@ -1117,9 +1177,16 @@ def cmd_render(L, date, name=None):
     cap, cap_src = roster_cap(lg)
     m_ir = re.search(r'You have used \d+ of (\d+) IR positions', next((l for l in lg.ytext.split('\n') if l.startswith('HEADER:')), ''))
     count = lambda ir: len([k for k, r in roster.items() if (r.get('slot') == 'IR') == ir])
-    for step, mv in sorted(enumerate(moves, 1), key=lambda x: bool(x[1].get('claim') and x[1].get('add'))):
+    for step, mv in sorted(enumerate(moves, 1), key=lambda x: 2 if x[1].get('flip') is True else 1 if (x[1].get('claim') and x[1].get('add')) else 0):
         act0, ir0 = count(False), count(True)
         a, dname = mv.get('add'), mv.get('drop')
+        if 'flip' in mv and not isinstance(mv['flip'], bool):
+            errs.append(f'step {step}: "flip" must be true or false')
+        flip = mv.get('flip') is True
+        if flip and (not a or mv.get('to_ir') or mv.get('from_ir')):
+            errs.append(f'step {step}: "flip" goes on an add')
+        if flip and mv.get('claim'):
+            errs.append(f'step {step}: add {a}: "flip" and "claim" both set: a claim, or a free add at the flip, not both')
         if mv.get('from_ir'):   # a rostered player moved out of an IR slot onto the bench (counts as active again)
             src, r = lg.find(mv['from_ir'])
             if src != 'R' or r['key'] not in roster or roster[r['key']].get('slot') != 'IR':
@@ -1164,8 +1231,12 @@ def cmd_render(L, date, name=None):
                 errs.append(f'add {a}: not in this league\'s pool pull (owned, or below the pulled pages)')
             else:
                 st = r.get('status') or ''
-                if st != 'FA' and not (mv.get('claim') and st.startswith('W')):
-                    errs.append(f'add {a}: status {st or "?"} (FA required, or "claim": true for W)')
+                if flip:
+                    bad = flip_problem(r, date)
+                    if bad:
+                        errs.append(f'add {a}: {bad}')
+                elif st != 'FA' and not (mv.get('claim') and st.startswith('W')):
+                    errs.append(f'add {a}: status {st or "?"} (FA required; on waivers, "claim": true, or "flip": true for a free add at the flip when his waivers end before his game)')
                 rr = dict(r); rr['slot'] = 'IR' if mv.get('ir') else 'BN'
                 if mv.get('ir') and (r.get('tag') or '') not in IR_TAGS:
                     errs.append(f'add {a} to IR: tag {r.get("tag") or "none"} is not IR-eligible')
@@ -1206,7 +1277,18 @@ def cmd_render(L, date, name=None):
     if waiver_only and moves and not any(mv.get('add') and not (mv.get('to_ir') or mv.get('from_ir')) for mv in moves):
         errs.append('"waiver_only" with no add or claim: a drop or IR move with nothing coming in is not a waiver move; '
                     'leave the league out of waiver night (references/waivers.md)')
-    do_lineup = not waiver_only and ('lineup' in calls or not calls.get('trade'))   # a trade-only render skips the lineup
+    do_lineup = not waiver_only and ('lineup' in calls or not calls.get('trade'))
+    asked = calls.get('lineup_asked')
+    if 'lineup_asked' in calls and not (isinstance(asked, str) and lineup_words(asked)):
+        errs.append('"lineup_asked" must quote the user\'s own words asking for a lineup (they name a lineup, a start or a sit)')
+        asked = None
+    wn = waiver_night()
+    if wn == 'bad':
+        errs.append('config.json "waiver_night" must be a weekday: ' + ', '.join(DAYS))
+    elif wn and do_lineup and not asked:
+        errs.append(f'today is waiver night ({wn}, config.json "waiver_night"): pickups only, whatever the ask is called (byes, '
+                    'injuries, holes). Render "waiver_only": true, and only for a league where something comes in; a lineup '
+                    'tonight needs the user\'s own words asking for one in "lineup_asked"')   # a trade-only render skips the lineup
     # lineup
     lu = {} if waiver_only else calls.get('lineup', {})
     want = {}
@@ -1380,7 +1462,7 @@ def cmd_render(L, date, name=None):
             a, dn = mv.get('add'), mv.get('drop')
             ra = lg.find(a)[1] if a else None
             rd = lg.find(dn)[1] if dn else None
-            t = '  ' + ('CLAIM ' if mv.get('claim') else 'ADD ') + (f"{a} ({ra['team']} {ra['pos']}, {ra.get('status')})" + (' to IR' if mv.get('ir') else '') if a else '') + (f" / DROP {dn} ({rd['team']} {rd['pos']})" if dn else '') + (f"  [{mv['when']}]" if mv.get('when') else '')
+            t = '  ' + ('CLAIM ' if mv.get('claim') else 'ADD AT FLIP ' if mv.get('flip') is True else 'ADD ') + (f"{a} ({ra['team']} {ra['pos']}, {ra.get('status')})" + (' to IR' if mv.get('ir') else '') if a else '') + (f" / DROP {dn} ({rd['team']} {rd['pos']})" if dn else '') + (f"  [{mv['when']}]" if mv.get('when') else '')
             E.append(t)
             if mv.get('_vote'):
                 E.append('     ' + mv['_vote'])
@@ -1453,6 +1535,9 @@ def cmd_render(L, date, name=None):
             ra = lg.find(a)[1] if a else None
             rd = lg.find(dn)[1] if dn else None
             t = (('Claim ' if mv.get('claim') else 'Add ') + f"{a} ({tg(ra)})" + (' straight to IR' if mv.get('ir') else '') if a else '') + ((' · drop ' if a else 'Drop ') + f"{dn} ({tg(rd)})" if dn else '')
+            if mv.get('flip') is True:
+                wd = re.match(r'W \((.+)\)', (ra or {}).get('status') or '')
+                t += f"  at the flip ({'waivers end ' + wd.group(1) if wd else 'when his waivers end'}): free add, no claim; another manager can add him first"
             B += wrap(t + (f"  by {mv['when'].replace('before ', '')}" if mv.get('when') else ''), f'  {i}. ', '     ')
     if trade_lines:
         m = re.match(r'TRADE with (.+?) \(rival roster read', trade_lines[0].strip())
@@ -1520,7 +1605,7 @@ def cmd_render(L, date, name=None):
     named = [n for ns in lu.values() for n in ns] + [mv[k] for mv in moves for k in ('add', 'drop', 'to_ir', 'from_ir') if mv.get(k)]
     keys = {n: lg.find(n)[1]['key'] for n in named if lg.find(n)[1]}      # what `readback` compares the host's rows with
     json.dump({'league': L, 'name': name, 'date': date, 'hash': h, 'ts': int(time.time()), 'text': body, 'evidence': ev_text,
-               'lineup': lu if do_lineup else {}, 'moves': [{k: v for k, v in mv.items() if not k.startswith('_')} for mv in moves], 'keys': keys}, open(os.path.join(p, 'renders', name + '.json'), 'w'), indent=1)
+               'lineup': lu if do_lineup else {}, 'lineup_asked': asked if do_lineup else None, 'moves': [{k: v for k, v in mv.items() if not k.startswith('_')} for mv in moves], 'keys': keys}, open(os.path.join(p, 'renders', name + '.json'), 'w'), indent=1)
     print(body)
     print(f'gate ✓ {name} {h}')
 
@@ -1792,8 +1877,8 @@ def cmd_readback(L, date, name=None):
         miss, extra = [x for x in block if x not in host], [x for x in host if x not in block]
         diffs += [f"{FLEX_LAB.get(s, s)}: the block has {names.get(b, b)}, the host has {names.get(x) or '(Empty)'}" for b, x in zip(miss, extra)]
     want = {}                                      # each moved player's end state, in the order the moves land
-    for mv in sorted(moves, key=lambda x: bool(x.get('claim') and x.get('add'))):
-        cl = ' (a claim lands overnight)' if mv.get('claim') and mv.get('add') else ''
+    for mv in sorted(moves, key=lambda x: 2 if x.get('flip') is True else 1 if (x.get('claim') and x.get('add')) else 0):
+        cl = ' (a claim lands overnight)' if mv.get('claim') and mv.get('add') else ' (a free add at the flip)' if mv.get('flip') is True and mv.get('add') else ''
         for f_, st in (('drop', 'gone'), ('add', 'IR' if mv.get('ir') else 'on'), ('to_ir', 'IR'), ('from_ir', 'active')):
             if mv.get(f_):
                 want[keys.get(mv[f_]) or mv[f_]] = (st, {'to_ir': 'to IR', 'from_ir': 'from IR'}.get(f_, f_), mv[f_], cl)
@@ -1914,6 +1999,11 @@ def check_message(text):
             probs.append(f'{L} block was edited after render (paste it verbatim)')
             continue
         text = text.replace(rec['text'], '').replace(m.group(0), '')
+        if rec.get('lineup'):
+            wn = waiver_night()
+            if wn == 'bad' or (wn and not rec.get('lineup_asked')):
+                probs.append(f'{L} is a lineup block on waiver night ({wn}): pickups only. Paste a "waiver_only" block, or render '
+                             'the lineup with the user\'s own words asking for one in "lineup_asked"')
     al = aliases()
     ctx = None
     hits = []

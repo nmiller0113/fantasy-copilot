@@ -5,6 +5,23 @@ commit that declared it, and a GitHub release carrying this same text. The versi
 lives only in `.claude-plugin/plugin.json`. Minor bump: the skill's rules changed. Patch:
 everything else.
 
+## [1.59.0] - 2026-12-01
+
+### Changed
+- On the waiver-night weekday set in the gate home's `config.json` (`"waiver_night"`), `render` refuses any lineup
+  unless the calls file quotes the user's own words asking for one in `"lineup_asked"` (they must name a lineup, a
+  start or a sit), and the Stop hook refuses a pasted lineup block rendered without them. A question about byes,
+  injuries or holes on waiver night is answered with waiver-only blocks for the leagues where a pickup fills it.
+
+### Added
+- `"flip": true` on an add: a free add at the flip for a player still on waivers, accepted when his waivers end no
+  later than his game this week. The block says it is a free add with no claim that another manager can take first.
+  The refusal for a waiver player written without a claim now names both ways.
+
+### Fixed
+- A defense's role card is found under any one-team spelling (city, nickname or code), so a card filed under the
+  city satisfies a host that shows the nickname.
+
 ## [1.58.0] - 2026-12-01
 
 **A waiver-night block never asks for a drop when nothing is coming in.**
