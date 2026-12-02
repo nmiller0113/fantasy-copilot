@@ -77,7 +77,8 @@ in the user's home folder. With no gate home the hook does nothing.
    moves, their conditions and reasons, and no lineup. Every move check still runs (free agent or claim, roster
    room, IR slots step by step, holds, the add against the other free agents, a role card per add); the lineup checks
    do not (filled slots, byes, lock order, contested starters, close-call reads), and the header says "waiver moves
-   only". A waiver-only file needs at least one move and cannot carry a trade.
+   only". A waiver-only file needs at least one add (a claim or a free add) and cannot carry a trade: a drop or an IR
+   move with nothing coming in is refused, because it is not a waiver move.
    IR slots are moves in the calls file, in click order: `{"to_ir": NAME}` moves a rostered
    player into an IR slot (his tag must be one the host lets into IR), `{"from_ir": NAME}`
    moves one back to the bench, and an add with `"ir": true` lands straight in an IR slot.

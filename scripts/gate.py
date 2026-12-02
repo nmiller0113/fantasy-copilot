@@ -1203,6 +1203,9 @@ def cmd_render(L, date, name=None):
         errs.append('"waiver_only" cannot carry a trade: render the trade on its own')
     if waiver_only and not moves:
         errs.append('"waiver_only" with no moves: there is nothing to render')
+    if waiver_only and moves and not any(mv.get('add') and not (mv.get('to_ir') or mv.get('from_ir')) for mv in moves):
+        errs.append('"waiver_only" with no add or claim: a drop or IR move with nothing coming in is not a waiver move; '
+                    'leave the league out of waiver night (references/waivers.md)')
     do_lineup = not waiver_only and ('lineup' in calls or not calls.get('trade'))   # a trade-only render skips the lineup
     # lineup
     lu = {} if waiver_only else calls.get('lineup', {})

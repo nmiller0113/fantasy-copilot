@@ -25,7 +25,11 @@ lineup only where the user asks for it.
 The delivery is waiver moves only, one league per message, and the next league comes only on
 the user's word. Each league's calls file carries `"waiver_only": true` (`references/gate.md`), so the block holds the
 moves and no lineup, and no start/sit read (Who Should I Start, the Injury Predictor) is run for it; those wait for
-the lineup pass once the practice reports start. The block lists: any IR-slot fix with its drop; the claims in filing order, each with its drop
+the lineup pass once the practice reports start. A league gets a block only when something comes in: a claim, or a free
+add at the flip (`render` refuses a waiver-only block with no add). A drop or an IR fix goes in only as the room an add
+in the same block needs, which the copilot checks itself; with no add in a league that night, the IR fix and its drop
+wait for the lineup pass, since the player it would cut may still be needed (a backup who starts if the questionable
+starter sits). The block lists: any IR-slot fix with its drop; the claims in filing order, each with its drop
 and the fallback if it loses; the free adds at the flip. The rounds follow the order above,
 every league's claims before the flip and every league's free adds at it. Lineups, pivots and
 bench verdicts belong to the lineup pass (`references/lineups.md`) and stay out of the

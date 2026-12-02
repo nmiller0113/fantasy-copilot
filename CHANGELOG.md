@@ -5,6 +5,21 @@ commit that declared it, and a GitHub release carrying this same text. The versi
 lives only in `.claude-plugin/plugin.json`. Minor bump: the skill's rules changed. Patch:
 everything else.
 
+## [1.58.0] - 2026-12-01
+
+**A waiver-night block never asks for a drop when nothing is coming in.**
+On waiver night the copilot delivered "drop the backup quarterback, move the running back off IR" in a league with no
+claim, cutting a player who starts if the questionable starter sits. The user: "You shouldn't tell me to drop someone if
+I'm not claiming a legit waiver."
+
+### Changed
+- `render` refuses a `"waiver_only"` calls file with no add or claim (an add written on the same move as an IR move does
+  not count, since that add is never replayed): a drop or an IR move with nothing coming in is not a waiver move.
+- `references/waivers.md`: a league gets a waiver-night block only when something comes in; an IR fix and its drop go in
+  only as the room an add in the same block needs (the copilot's check; `render` enforces at least one add), and
+  otherwise wait for the lineup pass.
+- `references/gate.md`: the same rule for the waiver-only calls file.
+
 ## [1.57.0] - 2026-12-01
 
 **Waiver night prints waiver moves, not a lineup.**
