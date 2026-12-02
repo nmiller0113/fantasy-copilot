@@ -23,7 +23,9 @@ housekeeping last, which is the empty starting slots the waiver-run window names
 lineup only where the user asks for it.
 
 The delivery is waiver moves only, one league per message, and the next league comes only on
-the user's word: any IR-slot fix with its drop; the claims in filing order, each with its drop
+the user's word. Each league's calls file carries `"waiver_only": true` (`references/gate.md`), so the block holds the
+moves and no lineup, and no start/sit read (Who Should I Start, the Injury Predictor) is run for it; those wait for
+the lineup pass once the practice reports start. The block lists: any IR-slot fix with its drop; the claims in filing order, each with its drop
 and the fallback if it loses; the free adds at the flip. The rounds follow the order above,
 every league's claims before the flip and every league's free adds at it. Lineups, pivots and
 bench verdicts belong to the lineup pass (`references/lineups.md`) and stay out of the

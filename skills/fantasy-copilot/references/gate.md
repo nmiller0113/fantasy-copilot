@@ -73,6 +73,11 @@ in the user's home folder. With no gate home the hook does nothing.
    One card per player means the same evidence in every league.
    A card read after the pass's data date (a later news read) counts as fresh: its as-of date
    may run from three days before the pass to today.
+   On waiver night the calls file carries `"waiver_only": true` (`references/waivers.md`): the block then prints the
+   moves, their conditions and reasons, and no lineup. Every move check still runs (free agent or claim, roster
+   room, IR slots step by step, holds, the add against the other free agents, a role card per add); the lineup checks
+   do not (filled slots, byes, lock order, contested starters, close-call reads), and the header says "waiver moves
+   only". A waiver-only file needs at least one move and cannot carry a trade.
    IR slots are moves in the calls file, in click order: `{"to_ir": NAME}` moves a rostered
    player into an IR slot (his tag must be one the host lets into IR), `{"from_ir": NAME}`
    moves one back to the bench, and an add with `"ir": true` lands straight in an IR slot.

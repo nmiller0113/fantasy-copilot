@@ -5,6 +5,24 @@ commit that declared it, and a GitHub release carrying this same text. The versi
 lives only in `.claude-plugin/plugin.json`. Minor bump: the skill's rules changed. Patch:
 everything else.
 
+## [1.57.0] - 2026-12-01
+
+**Waiver night prints waiver moves, not a lineup.**
+A waiver-night block had to carry a full, checked lineup, so the copilot ran start/sit reads (Who Should I Start, the
+Injury Predictor) for bye fills on a Tuesday, before any practice report, while the claim deadline ran. The user: "I don't
+need the who should I start...it's too fucking early for that. I just need the waiver pickups man."
+
+### Added
+- **`"waiver_only": true`** in a calls file. `render` checks every move (free agent or claim, roster room, IR slots step
+  by step, holds, the add against the other free agents, a role card per add) and skips the lineup checks (filled
+  slots, byes, lock order, contested starters, close-call reads). The block prints no START section and its header
+  says "waiver moves only". It needs at least one move and cannot carry a trade; a value other than true or false is
+  refused.
+
+### Changed
+- `references/waivers.md`: the waiver-night delivery uses waiver-only blocks and runs no start/sit reads.
+- `references/gate.md`: the waiver-only calls file.
+
 ## [1.56.0] - 2026-11-29
 
 **A call goes out on a fresh knowledgebase, with its close-call reads done, in an order the host will accept, and what

@@ -1196,9 +1196,16 @@ def cmd_render(L, date, name=None):
             if bad:
                 errs.append('trade ' + bad)
             season[n] = ev
-    do_lineup = 'lineup' in calls or not calls.get('trade')   # a trade-only render skips the lineup
+    waiver_only = calls.get('waiver_only') is True   # waiver night: the moves and IR slots are checked, the lineup is not (references/waivers.md)
+    if 'waiver_only' in calls and not isinstance(calls['waiver_only'], bool):
+        errs.append('"waiver_only" must be true or false')
+    if waiver_only and calls.get('trade'):
+        errs.append('"waiver_only" cannot carry a trade: render the trade on its own')
+    if waiver_only and not moves:
+        errs.append('"waiver_only" with no moves: there is nothing to render')
+    do_lineup = not waiver_only and ('lineup' in calls or not calls.get('trade'))   # a trade-only render skips the lineup
     # lineup
-    lu = calls.get('lineup', {})
+    lu = {} if waiver_only else calls.get('lineup', {})
     want = {}
     for s in lg.c['slots']:
         want[s] = want.get(s, 0) + 1
@@ -1429,7 +1436,7 @@ def cmd_render(L, date, name=None):
     except ValueError:
         pass
     tg = lambda r: f"{r.get('team')} {r.get('pos')}" if r else '?'
-    B = [f'{L} · week {week} · data {when} · {lc.get("rivals")}/{cfg()[L]["teams"] - 1} rivals read ✓']
+    B = [f'{L} · week {week} · data {when} · {lc.get("rivals")}/{cfg()[L]["teams"] - 1} rivals read ✓' + (' · waiver moves only' if waiver_only else '')]
     if calls.get('moves'):
         B += ['', 'DO (you click)']
         for i, mv in enumerate(calls['moves'], 1):
