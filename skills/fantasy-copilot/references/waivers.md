@@ -3,7 +3,7 @@
 Read this on waiver eve before the first claim is filed in any league, and again at the
 flip. Skill section 8 holds the cadence and the tests that price an add (the free-claim
 bullet, the replaceability test, the burn-the-claim test); this page holds the night itself:
-the order of work, the IR slots, when a claim must be filed, how a drop is argued, the flip,
+the order of work, the IR slots, when a claim must be filed, the flip,
 and what a reviewer is given.
 
 ## The order of the night
@@ -47,7 +47,7 @@ tags that qualify; read it once per host and record it in the private document (
 9). So every league's IR slots are read from the host's own team page before waiver night,
 each occupant's tag against that list, and every ineligible occupant is moved out before the
 first claim is filed in that league. The move needs an open bench spot, so on a full roster
-it costs a drop, argued like any other (the holds, below) and named in the same line.
+it costs a drop, argued like any other and named in the same line.
 
 The same occupant has also been seen to block the user from building a trade proposal on
 that host, so a trade from the user's roster waits on the same fix. Whether the drop that
@@ -84,26 +84,6 @@ before the flip:
   flip, or once they clear on a host with none, and neither is worth priority that has value.
   While the user holds last priority a claim is free and holds him off the flip (the
   free-claim bullet), so one may be filed there, a drop named.
-
-## The drops: a hold is not a veto
-
-A hold is a player the user deliberately keeps: a ceiling stash, a kept handcuff, a trade
-chip, a move the user declined. Each is written to the private document (skill section 9),
-per league, when the user makes it: the player, the decision, its date, the user's own words,
-and its exit test, the event that would end it. Every drop is checked against that list
-before the user sees it.
-
-- **Projections alone never justify cutting a held player**, since projections do not price
-  the ceiling the hold is for: a stash's rest-of-season number prices the starter ahead of
-  him staying healthy (`references/ir-stash.md`, order by ceiling).
-- **A call to cut him argues against the hold's own thesis, or cites a fact newer than the
-  hold.** Against the thesis means ceiling against ceiling: for example, the stash cannot
-  start over the rostered starter at his position, so his ceiling pays only if that starter
-  breaks, while the add's ceiling is a starting job at a scarcer position. A newer fact is one
-  the hold did not have: its exit test met, a new designation, a role change that passes the
-  trend test below.
-- **A hold is never untouchable either.** The argument is made out loud, both services'
-  numbers in the line (`references/lineups.md`, saying the number), and the user decides.
 
 ## Every add is priced as the week AND the asset
 
@@ -196,8 +176,6 @@ the host's number is this pass's own.
 ## A reviewer pass
 
 Any independent reviewer pass on waiver or lineup calls (a subagent, a fresh-context review)
-gets in its prompt the user's holds for every league in scope, each with its player,
-decision, date, the user's words and its exit test, and every ruling the user has made in the
-current session, verbatim, never summarized: a reviewer who never saw a hold cuts it on
-projections. Before any drop reaches the user, the reviewer's or the copilot's own, the
-copilot checks it against that list itself.
+gets in its prompt the user's earlier stated preferences and rulings, every ruling made in the
+current session included, verbatim, never summarized: they go to the reviewer as context, never
+as a veto.

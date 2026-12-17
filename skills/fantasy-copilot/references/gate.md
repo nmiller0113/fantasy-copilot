@@ -11,7 +11,7 @@ call outside such a block.
 The scripts live in the plugin's `scripts/` folder: `gate.py` (check, board, render, readback,
 hook), three page collectors for a Yahoo Fantasy plus Draft Sharks setup (`gate-collect.js`,
 `gate-gp-collect.js`, `gate-ds-collect.js`) and the host read-back (`gate-status.js`). Everything about the user (league ids, roster
-slots, holds, team names, name aliases, pass data) lives in a private gate home outside the
+slots, team names, name aliases, pass data) lives in a private gate home outside the
 plugin: the folder named by the `FANTASY_GATE_HOME` environment variable, or `.fantasy-gate`
 in the user's home folder. With no gate home the hook does nothing.
 
@@ -22,10 +22,8 @@ in the user's home folder. With no gate home the hook does nothing.
   starters plus bench, injured reserve excluded; an empty starting slot is not an open spot),
   the playoff format (`playoffs`: playoff teams, playoff weeks, consolation places), and the
   aliases a chat message may use for it.
-- `holds.json`: the user's holds, each with the league, the player, the kind (`drop`, `trade`
-  or `both`), the user's own words, and an active flag.
 - `teams.json`: each NFL team code with its nickname and city, because a host may name a
-  defense either way and a hold on one must match the other.
+  defense either way and a call or role card on one must match the other.
 - `aliases.json` (optional): name spellings that differ between the host and the engine.
 - `config.json`: `passes` (the folder for pass data, default `passes` in the gate home) and
   `reader` (the command that copies the browser's saved collector output into a folder; it
@@ -60,7 +58,7 @@ in the user's home folder. With no gate home the hook does nothing.
    prints `?`, never zero. No single sort decides a candidate list.
 6. Write one role card per player for the pass (as-of date, role line, the sources actually
    read) and a calls file per league: moves, lineup, fallbacks for questionable starters,
-   overrides with reasons, holds lifted in the user's words, a trade with the partner's reason,
+   overrides with reasons, a trade with the partner's reason,
    and optionally a one-line reason per pick (`why`), conditions to watch (`if`), and
    `kb_override`, the reason a pass goes out on a knowledgebase older than the limit (printed in
    the block's NOTE with the last refresh date). An offer the
@@ -79,7 +77,7 @@ in the user's home folder. With no gate home the hook does nothing.
    may run from three days before the pass to today.
    On waiver night the calls file carries `"waiver_only": true` (`references/waivers.md`): the block then prints the
    moves, their conditions and reasons, and no lineup. Every move check still runs (free agent or claim, roster
-   room, IR slots step by step, holds, the add against the other free agents, a role card per add); the lineup checks
+   room, IR slots step by step, the add against the other free agents, a role card per add); the lineup checks
    do not (filled slots, byes, lock order, contested starters, close-call reads), and the header says "waiver moves
    only". A waiver-only file needs at least one add (a claim or a free add) and cannot carry a trade: a drop or an IR
    move with nothing coming in is refused, because it is not a waiver move. A pool player still on waivers is
@@ -164,7 +162,7 @@ the calls for its direction.
 An unfilled starting slot; a starter on bye or out, or questionable with no fallback (a starter
 whose game is final is scored and locked, so a tag he picked up in it is not refused); a
 flex starter who kicks off before a starter he could swap with; an add that is not a free agent
-(or a waiver claim flagged as one); a held player dropped or traded; a step that takes the roster over capacity;
+(or a waiver claim flagged as one); a step that takes the roster over capacity;
 any add made while an IR slot holds an untagged player; a step of the moves that leaves too many
 active or too many in IR, or brings a player out of IR with no open spot, at that step; a contested
 starter or an add who loses most

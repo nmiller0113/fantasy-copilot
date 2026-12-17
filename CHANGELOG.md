@@ -5,6 +5,29 @@ commit that declared it, and a GitHub release carrying this same text. The versi
 lives only in `.claude-plugin/plugin.json`. Minor bump: the skill's rules changed. Patch:
 everything else.
 
+## [1.60.0] - 2026-12-17
+
+**Holds are gone: the user clicks every move, so a hold only hid the best recommendation from him.**
+A hold made `render` refuse a drop or a trade of a player the user had once said to keep, and kept that player out of
+the trade leads, so the call he saw was the best one the hold allowed, not the best one. The user: "holds are
+meaningless...I still have control whether it gets executed. I didn't ask you for the limit."
+
+### Removed
+- The holds feature. `gate.py` no longer reads `holds.json`: `render` no longer refuses dropping a player, sending him
+  in a trade or dropping him to make room for one because he was held, the calls file's `hold_override` key is gone,
+  `trades` considers every rostered player for its leads, and `watch` compares waiver players with the weakest bench
+  body without leaving held players out. A `holds.json` left in a gate home is ignored, and a calls file that still
+  carries `hold_override` renders with the key ignored.
+- `references/waivers.md`: the section "The drops: a hold is not a veto".
+
+### Changed
+- A kicker or defense the user had held gets the every-pass check against the free agents like any other incumbent
+  starter.
+- A reviewer pass (`references/waivers.md`, `references/lineups.md`) gets the user's earlier stated preferences and
+  rulings as context, never as a veto, in place of a holds list every drop was checked against.
+- `references/gate.md` and the README: `holds.json` is no longer part of the gate home, and holds are no longer in the
+  calls file or in the list of what `render` refuses.
+
 ## [1.59.0] - 2026-12-01
 
 ### Changed

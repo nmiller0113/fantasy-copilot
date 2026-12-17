@@ -90,7 +90,7 @@ why the other manager would want each deal (his needs and his place in the playo
 playoff weeks as their own horizon, and sell-to-contender and buy-from-the-rest lists. No fixed
 number rules a trade out. It does nothing until you create a gate home: a private folder (set
 `FANTASY_GATE_HOME`, or use `.fantasy-gate` in your home folder) holding `leagues.json`,
-`holds.json`, `teams.json`, optionally `aliases.json`, and `config.json`. The collectors are
+`teams.json`, optionally `aliases.json`, and `config.json`. The collectors are
 written for Yahoo Fantasy with Draft Sharks; nothing about your leagues ships in this plugin.
 
 ## Maintaining

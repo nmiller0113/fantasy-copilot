@@ -486,7 +486,7 @@ the close band decides, so the measured leader is a tilt, not a verdict.
   team totals.
 - Setting every running back, receiver and tight end slot and never looking at kicker and
   team defense, where a free pool upgrade both services rate higher sits unclaimed.
-- Defending a start or a hold on the projections and the injury report alone while the
+- Defending a start or keeping a player on the projections and the injury report alone while the
   league's reporting shows a role change (a route share tilted toward blocking, a coach who has
   stopped mentioning the player) or a broken offensive line, because the league-wide sweep was
   skipped or cut to the teams with a rostered player.
@@ -495,5 +495,6 @@ the close band decides, so the measured leader is a tilt, not a verdict.
 
 Prime directive 1 holds all week: the user clicks every lineup change. The copilot names the
 slot for each starter and the pivot for each risk, and re-reads the host's own team page
-before saying any lineup is set. A reviewer pass on lineup calls gets the user's holds and the
-session's rulings in its prompt, verbatim (`references/waivers.md`, a reviewer pass).
+before saying any lineup is set. A reviewer pass on lineup calls gets the user's earlier stated
+preferences and rulings in its prompt, verbatim, as context, never as a veto
+(`references/waivers.md`, a reviewer pass).

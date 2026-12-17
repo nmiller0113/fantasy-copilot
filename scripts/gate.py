@@ -2,7 +2,7 @@
 """Fantasy pre-delivery gate (references/gate.md).
 
 A fantasy call reaches the user only as a block printed by `render`, which refuses to print when the
-data is incomplete, a starting slot is unfilled, a hold is dropped, the flex breaks lock order, a
+data is incomplete, a starting slot is unfilled, the flex breaks lock order, a
 pick loses most signals to an alternative without a stated reason, or a player has no sourced
 role card. The Stop hook (`hook`) blocks any chat message that carries a call line outside a
 valid stamped block.
@@ -874,13 +874,6 @@ def rivals(lg):
     return out
 
 
-def hold_key(lg, h):
-    """resolve a hold's player through the league's own rows, so 'Vikings' matches def-MIN."""
-    src, r = lg.find(h['player'])
-    return r['key'] if r else key(h['player'])
-
-
-
 def per_game(p, week):
     """rest-of-season points a game: the host's projection over his games left through the last NFL week."""
     games = [w for w in range(week, NFL_LAST + 1) if w != p.get('bye')]
@@ -1002,7 +995,7 @@ def depth_check(lg, me, th, give, get, pool, drops=()):
             bad = bad or bool(why)
     return lines, bad
 
-def trade_check(lg, tr, cards, holds, over, hold_ov, errs):
+def trade_check(lg, tr, cards, over, errs):
     lines, flags = [], []
     partner = [r for r in rivals(lg) if tr.get('partner', '').lower() in r[1].lower()]
     if len(partner) != 1:
@@ -1023,13 +1016,10 @@ def trade_check(lg, tr, cards, holds, over, hold_ov, errs):
         else:
             if out_tag(me[k].get('tag')) or me[k].get('tag') == 'Q':
                 flags.append(f"you send {n} tagged {me[k]['tag']}: their manager sees that tag, so say it in the offer")
-            for h in holds:
-                if hold_key(lg, h) == k and h['kind'] in ('trade', 'both') and n not in hold_ov:
-                    errs.append(f'trade give {n}: HOLD ("{h["quote"]}")')
     for n, k in zip(tr.get('get', []), get):
         if k not in th:
             errs.append(f'trade get {n}: not on {pid[1]}\'s roster')
-    # drops that make room: each must be a rostered player who is not in the deal and not held
+    # drops that make room: each must be a rostered player who is not in the deal
     drops = []
     for n in tr.get('drops', []):
         src, r = lg.find(n)
@@ -1038,9 +1028,6 @@ def trade_check(lg, tr, cards, holds, over, hold_ov, errs):
         elif r['key'] in give or r['key'] in [d['key'] for d in drops]:
             errs.append(f'trade drop {n}: already leaving in this trade (named in give, or twice in drops)')
         else:
-            for h in holds:
-                if hold_key(lg, h) == r['key'] and h['kind'] in ('drop', 'both') and n not in hold_ov:
-                    errs.append(f'trade drop {n}: HOLD ("{h["quote"]}") - needs hold_override with the user\'s words')
             drops.append(r)
     nerr = len(errs)
     for n in tr.get('give', []) + tr.get('get', []):
@@ -1159,10 +1146,8 @@ def cmd_render(L, date, name=None):
         die(f'no calls file {cpath}')
     calls = jload(cpath)
     cards = jload(os.path.join(p, 'cards.json'), {})
-    holds = [h for h in jload(os.path.join(GHOME, 'holds.json'))['holds'] if h['active'] and h['league'] == L]
     lg = League(L, date)
     over = calls.get('override', {})
-    hold_ov = calls.get('hold_override', {})
     kb_err, kb_note = kb_age(date, calls.get('kb_override'))
     if kb_err:
         errs.append(kb_err)
@@ -1210,9 +1195,6 @@ def cmd_render(L, date, name=None):
             if src != 'R':
                 errs.append(f'drop {dname}: not on the roster')
             else:
-                for h in holds:
-                    if hold_key(lg, h) == r['key'] and h['kind'] in ('drop', 'both') and dname not in hold_ov:
-                        errs.append(f'drop {dname}: HOLD ("{h["quote"]}") - needs hold_override with the user\'s words')
                 roster.pop(r['key'], None)
                 drops.append((dname, r))
                 said = [mv.get('drop_reason')] + [x for k, x in why.items() if key(k) == key(dname)] + [n for n in notes + calls.get('if', []) if names_him(n, dname)] + [x for k, x in why.items() if a and key(k) == key(a) and names_him(x, dname)]
@@ -1258,7 +1240,7 @@ def cmd_render(L, date, name=None):
             errs.append(f"step {step}: {mv.get('to_ir') or a} to IR needs the IR slot count from the host header, and the pull has none")
         elif ir1 > ir0 and ir1 > int(m_ir.group(1)):
             errs.append(f"step {step}: {mv.get('to_ir') or a} to IR: {ir1} in IR > the {m_ir.group(1)} IR slots at that point: free one first")
-    trade_lines = trade_check(lg, calls['trade'], cards, holds, over, hold_ov, errs) if calls.get('trade') else []
+    trade_lines = trade_check(lg, calls['trade'], cards, over, errs) if calls.get('trade') else []
     for n in (calls.get('trade') or {}).get('drops', []):   # a trade's drops carry no drop_reason: the why line and the notes are where one is said
         src_ = calls['trade'].get('season_source')
         src_ = src_.get(n) if isinstance(src_, dict) else None
@@ -1397,10 +1379,10 @@ def cmd_render(L, date, name=None):
             if ip and ws:
                 reads[nm] = (who, ip, ws, key(ws['start']) != r['key'])
         dec.append((s, nm, sr, beaten, txt, card))
-    # K and DEF are checked every pass: an incumbent starter (not held) vs the free agents on both engines
+    # K and DEF are checked every pass: an incumbent starter vs the free agents on both engines
     kd = []
     for s, nm, r in starters:
-        if s not in ('K', 'DEF') or (r.get('kick') or '').startswith('Final') or any(d[1] == nm for d in dec) or any(hold_key(lg, h) == r['key'] for h in holds):
+        if s not in ('K', 'DEF') or (r.get('kick') or '').startswith('Final') or any(d[1] == nm for d in dec):
             continue                                                     # a kicker or defense whose game is over is scored and locked
         sr = lg.signals(r)
         better, behind = [], []            # behind: better this week, behind the incumbent on both rest-of-season signals
@@ -1631,13 +1613,11 @@ def cmd_trades(L, date, top=8):
     """trade potentials with every rival, both sides' lineups week by week (byes filled from the bench), and why the
     other manager might say yes. Nothing is cut by a fixed number: candidates are ranked by what helps both
     sides (rest of season, and this week), never filtered, except that a deal must help the user on at least
-    one horizon; held players stay out, injured players count at their projection, a player with no projection
+    one horizon; injured players count at their projection, a player with no projection
     has nothing to trade. Leads only: a lead reaches the user through a calls
     file and render."""
     import itertools
     lg = League(L, date)
-    holds = [h for h in jload(os.path.join(GHOME, 'holds.json'))['holds'] if h['active'] and h['league'] == L]
-    held = {hold_key(lg, h) for h in holds if h['kind'] in ('trade', 'both')}
     me, note = planned_me(lg)
     slots, W = lg.c['slots'], lg.week
     dsv, tvc = tvc_values(lg)
@@ -1650,7 +1630,7 @@ def cmd_trades(L, date, top=8):
     print('   Leads, not calls: a lead reaches the user only through a calls file and render.')
     pc = pending_claim(lg)
     pend = key(pc[0]) if pc else None      # not on the roster until the claim processes
-    mine = [k for k, v in me.items() if k not in held and k != pend and (v.get('ros') or 0) > 0]   # an injured player counts at his projection
+    mine = [k for k, v in me.items() if k != pend and (v.get('ros') or 0) > 0]   # an injured player counts at his projection
     hz = horizons(lg)
     bm = {f: weekly_total(me, slots, W, e, a) for f, a, e, n in hz}
     starters = league_starters(lg)
@@ -1738,7 +1718,6 @@ def cmd_watch(date):
     delivered calls, and pending claims. Prints it and writes passes/DATE/watch.md."""
     p = pdir(date)
     year = int(date[:4])
-    holds_all = [h for h in jload(os.path.join(GHOME, 'holds.json'))['holds'] if h['active']]
     renders = {}
     for fn in sorted(os.listdir(os.path.join(p, 'renders'))) if os.path.isdir(os.path.join(p, 'renders')) else []:
         if fn.endswith('.json'):
@@ -1754,7 +1733,6 @@ def cmd_watch(date):
     pend_lines, cond = [], []
     for L in cfg():
         lg = League(L, date)
-        held = {hold_key(lg, h) for h in holds_all if h['league'] == L and h['kind'] in ('drop', 'both')}
         head = next((l for l in lg.ytext.split('\n') if l.startswith('HEADER:')), '')
         pri = (re.search(r'Waiver Priority: (\d+\w*)', head) or [None, '?'])[1]
         pend = next((l for l in lg.ytext.split('\n') if l.startswith('PENDING:')), '')
@@ -1766,7 +1744,7 @@ def cmd_watch(date):
                               + (' (certain: priority 1)' if pri == '1st' and m.group(0).startswith('Waiver 1 ') else ''))
         one_qb = lg.c['slots'].count('QB') == 1 and 'Q/W/R/T' not in lg.c['slots']
         nqb = len([r for r in lg.R.values() if r.get('pos') == 'QB'])
-        bench = [r for k, r in lg.R.items() if r.get('slot') == 'BN' and k not in held and k not in pdrops and not out_tag(r.get('tag'))
+        bench = [r for k, r in lg.R.items() if r.get('slot') == 'BN' and k not in pdrops and not out_tag(r.get('tag'))
                  and r.get('pos') not in ('K', 'DEF') and lg.signals(r).get('y_ros') is not None and lg.signals(r).get('ds_ros') is not None]
         weak = min(bench, key=lambda r: lg.signals(r)['y_ros']) if bench else None
         for k, r in lg.P.items():
