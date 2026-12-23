@@ -80,6 +80,8 @@ before the flip:
   as passed. Whether he earns it is skill section 8's call: the replaceability test, and for a stash the
   burn-the-claim test of `references/ir-stash.md`; while the user holds last priority every
   claim is free (the free-claim bullet).
+- **Never drop a kicker or a defense for a one-week rental**: one that leads the add on either rest-of-season
+  projection stays, whatever the week's edge; `render` refuses the swap unless the user's own words naming him are in `"rental_override"`.
 - **Never spend waiver priority on a kicker or a team defense**: both are free adds at the
   flip, or once they clear on a host with none, and neither is worth priority that has value.
   While the user holds last priority a claim is free and holds him off the flip (the

@@ -5,6 +5,16 @@ commit that declared it, and a GitHub release carrying this same text. The versi
 lives only in `.claude-plugin/plugin.json`. Minor bump: the skill's rules changed. Patch:
 everything else.
 
+## [1.61.0] - 2026-12-22
+
+**No one-week K/DEF rental reaches the user: the gate refuses it.**
+The user's standing rule is never to drop a top kicker or defense for a one-week rental. `render` refused such a swap
+only when the dropped one led the add on BOTH rest-of-season projections, and any `override` note that happened to
+mention him lifted it, so a defense that led on one service only was swapped out for a week's projection edge (week 16:
+Saints for Chiefs, the Chiefs ahead on Yahoo rest of season). Now `render` refuses an added kicker or defense whose
+dropped unit leads it on EITHER rest-of-season projection, and only a `"rental_override"` entry carrying the user's own
+words naming the dropped one lifts it. The waiver reference states the rule.
+
 ## [1.60.1] - 2026-12-22
 
 **A Draft Sharks Free Agent Finder list that really ends short no longer fails the gate.**

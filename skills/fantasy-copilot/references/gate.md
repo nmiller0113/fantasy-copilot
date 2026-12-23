@@ -187,8 +187,9 @@ Predictor row and Who Should I Start in that league, compared with every close b
 players) or, when no bench player is close, with the best close free agent. When the tool starts
 someone else, `override` names him.
 
-An added kicker or defense whose drop is ahead of it on both rest-of-season projections, unless
-`override` for the add names the dropped one.
+An added kicker or defense whose drop is ahead of it on either rest-of-season projection (a one-week rental: the
+user's rule is never to drop a top K or DEF for one), unless the calls file's `"rental_override"` for the add
+carries the user's own words naming the dropped one; an ordinary `override` note does not lift it.
 
 A drop called season-ending without a `season_source`: season-ending; out, done, lost, finished,
 gone, sidelined or shut down for the (rest of the) season, the year or a named year; missing the

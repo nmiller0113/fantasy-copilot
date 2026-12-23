@@ -476,6 +476,11 @@ def ros_ahead(a, b):
     return None not in v and v[0] > v[2] and v[1] > v[3]
 
 
+def ros_ahead_either(a, b):
+    """a leads b on at least one rest-of-season signal that both carry (a K/DEF swap's test: no one-week rental)."""
+    return any(a.get(x) is not None and b.get(x) is not None and a.get(x) > b.get(x) for x in ROS_SIG)
+
+
 def fmt(v, g=False):
     return '?' if v is None else (f'{v:.1f}' if g else f'{v:.2f}' if v < 100 else f'{v:.1f}')
 
@@ -1404,15 +1409,18 @@ def cmd_render(L, date, name=None):
                 errs.append(f'{s} {nm} (Yahoo wk {fmt(sr.get("y_wk"))} / DS wk {fmt(sr.get("ds_wk"))}): free agent {an} ({fmt(asg.get("y_wk"))} / {fmt(asg.get("ds_wk"))}) is better on both engines - name {an} in override["{nm}"] with the reason, or add and start {an}')
         if better or behind:
             kd.append((s, nm, sr, better, behind, txt))
-    ros_drop = {}                          # an added kicker or defense whose dropped unit leads it rest of season on both services
-    for a in [x for x in adds if x.get('pos') in ('K', 'DEF')]:
+    ros_drop = {}                          # an added kicker or defense whose dropped unit leads it rest of season on either service:
+    for a in [x for x in adds if x.get('pos') in ('K', 'DEF')]:   # no one-week rental (the user's rule: never drop a top K/DEF for one)
         for dname, d in drops:
-            if d.get('pos') == a['pos'] and ros_ahead(lg.signals(d), lg.signals(a)):
+            if d.get('pos') == a['pos'] and ros_ahead_either(lg.signals(d), lg.signals(a)):
                 sa, sd = lg.signals(a), lg.signals(d)
-                txt = ' '.join(str(v) for k, v in over.items() if key(k) == key(a['name']) or (lg.find(k)[1] or {}).get('key') == a['key'])
-                ros_drop.setdefault(a['key'], []).append((f"{d['name']} leads {a['name']} rest of season on both (Yahoo {fmt(sd['y_ros'])} v {fmt(sa['y_ros'])}, DS {fmt(sd['ds_ros'])} v {fmt(sa['ds_ros'])})", txt))
+                # only the user's own words lift this rule: a "rental_override" entry for the add, naming the dropped one.
+                # An ordinary override note that happens to mention him does not (a pass's analyst argued a rental through that way)
+                rov = calls.get('rental_override', {}) if isinstance(calls.get('rental_override'), dict) else {}
+                txt = ' '.join(str(v) for k, v in rov.items() if key(k) == key(a['name']) or (lg.find(k)[1] or {}).get('key') == a['key'])
+                ros_drop.setdefault(a['key'], []).append((f"{d['name']} leads {a['name']} rest of season (Yahoo {fmt(sd['y_ros'])} v {fmt(sa['y_ros'])}, DS {fmt(sd['ds_ros'])} v {fmt(sa['ds_ros'])}): a one-week rental", txt))
                 if not (names_him(txt, dname) or names_him(txt, d['name'])):
-                    errs.append(f"add {a['name']} / drop {dname}: {ros_drop[a['key']][-1][0]} - name {d['name']} in override[\"{a['name']}\"] with the reason, or keep him")
+                    errs.append(f"add {a['name']} / drop {dname}: {ros_drop[a['key']][-1][0]} - keep {d['name']}; only the user's own words naming {d['name']} in rental_override[\"{a['name']}\"] lift this")
     add_over = {}
     for a in adds:
         card_for(cards, a['name'], date, errs)
