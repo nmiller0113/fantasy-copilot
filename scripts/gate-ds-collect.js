@@ -52,20 +52,31 @@ window.DP = (async () => {
           if (dd) { dd.click(); await sleep(600); }
           btn = [...f.contentDocument.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === FULL[pos]);
         }
-        let rows = [], note = '';
+        let rows = [], note = '', ended = false;
+        const big = () => [...f.contentDocument.querySelectorAll('table')].sort((a, b) => b.rows.length - a.rows.length)[0];
+        const loadMore = () => [...f.contentDocument.querySelectorAll('button')].find(x => /^\s*Load More\s*$/i.test(x.textContent) && x.offsetParent);
         if (!btn) note = 'no ' + pos + ' button or dropdown option';
         else {
           btn.click(); await sleep(3000);
-          for (let i = 0; i < MORE[pos]; i++) { const lm = [...f.contentDocument.querySelectorAll('button')].find(x => /^\s*Load More\s*$/i.test(x.textContent) && x.offsetParent); if (!lm) break; lm.click(); await sleep(2500); }
-          const t = [...f.contentDocument.querySelectorAll('table')].sort((a, b) => b.rows.length - a.rows.length)[0];
+          for (let i = 0; i < MORE[pos]; i++) { const lm = loadMore(); if (!lm) break; lm.click(); await sleep(2500); }
+          const t = big();
           rows = t ? rowsOf(t) : [];
         }
-        const data = rows.filter(x => x.split(' | ').length === 15 && /^\S*\s*\|\s*\d+\s*\|/.test(x));
-        const own = data.filter(x => new RegExp(' ' + pos + '\\d* ').test(x.split(' | ')[2] + ' '));  // rows of THIS position (the table keeps earlier ones)
+        const parse = () => { const data = rows.filter(x => x.split(' | ').length === 15 && /^\S*\s*\|\s*\d+\s*\|/.test(x));
+          return data.filter(x => new RegExp(' ' + pos + '\\d* ').test(x.split(' | ')[2] + ' ')); };  // rows of THIS position (the table keeps earlier ones)
+        let own = parse();
+        // a list shorter than its floor is either a truncated pull or the whole list (a superflex league late in the season can
+        // have fewer free-agent QBs than the floor): probe Load More once more; no button, or no new rows, means the list ended
+        if (btn && own.length < FLOOR[pos]) {
+          const lm = loadMore(), before = big() ? big().rows.length : 0;
+          if (!lm) ended = true;
+          else { lm.click(); await sleep(3000); const t2 = big(); if (!t2 || t2.rows.length <= before) ended = true; else { rows = rowsOf(t2); own = parse(); } }
+        }
         const mine = own.length;
         const odd = rows.filter(x => /\| \d+ \| /.test(x) && x.split(' | ').length !== 15).length;
+        if (ended && mine < FLOOR[pos]) note = 'list ended at ' + mine + ' rows (Load More adds none)';
         out.push('## FAF ' + pos); out.push(...own);
-        COV('ds faf ' + pos, '>=' + FLOOR[pos] + ' ' + pos + ' rows, 0 unparsed', mine + ' ' + pos + ' rows, ' + odd + ' unparsed', mine >= FLOOR[pos] && odd === 0, note);
+        COV('ds faf ' + pos, '>=' + FLOOR[pos] + ' ' + pos + ' rows, 0 unparsed', mine + ' ' + pos + ' rows, ' + odd + ' unparsed', (mine >= FLOOR[pos] || (ended && mine > 0)) && odd === 0, note);
       }
     } catch (e) { COV('ds collector', 'no exception', String(e), false, 'exception'); }
     f.remove();

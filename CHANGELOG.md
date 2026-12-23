@@ -5,6 +5,17 @@ commit that declared it, and a GitHub release carrying this same text. The versi
 lives only in `.claude-plugin/plugin.json`. Minor bump: the skill's rules changed. Patch:
 everything else.
 
+## [1.60.1] - 2026-12-22
+
+**A Draft Sharks Free Agent Finder list that really ends short no longer fails the gate.**
+The check required at least 10 QB rows (40 RB, 60 WR, 25 TE, 10 K, 10 DEF) in every league's Finder pull, so a
+superflex league late in the season, where Draft Sharks lists only 8 quarterbacks and Load More adds nothing, failed
+every pass and its waiver block could go out only as INCOMPLETE. The collector now probes Load More once more when a
+position comes in under its floor: no button, or no new rows, records the list as ended in that position's coverage
+line ("list ended at N rows"). `gate.py check` accepts an under-floor Finder section only with that line, its count
+equal to the rows in the data, rows present and nothing unparsed; a truncated pull, a Yahoo section, or a count that
+does not match still fails.
+
 ## [1.60.0] - 2026-12-17
 
 **Holds are gone: the user clicks every move, so a hold only hid the best recommendation from him.**

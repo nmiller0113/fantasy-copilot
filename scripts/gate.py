@@ -560,7 +560,12 @@ def cmd_check(date):
                 elif kind == 'ds' and lab.startswith('FAF '):
                     floor = {'QB': 10, 'RB': 40, 'WR': 60, 'TE': 25, 'K': 10, 'DEF': 10}.get(lab.split()[-1], 10)
                 if floor is not None and n_rows < floor:
-                    lr['fail'].append(f'{kind}: section "{lab[:50]}" has {n_rows} rows (< {floor})')
+                    # a Draft Sharks Finder list the collector saw end (Load More absent or adding no rows) is complete with
+                    # fewer rows than the floor; a truncated pull carries no such line and still fails
+                    ended = (kind == 'ds' and lab.startswith('FAF ') and n_rows > 0
+                             and any(len(x) > 6 and x[2] == 'ds faf ' + lab.split()[-1] and x[5] == 'OK' and x[6].startswith('list ended at ' + str(n_rows) + ' rows') for x in cov))
+                    if not ended:
+                        lr['fail'].append(f'{kind}: section "{lab[:50]}" has {n_rows} rows (< {floor})')
             if kind == 'yahoo' and 'STANDINGS' in secs:
                 good = [l for l in secs['STANDINGS'] if re.match(r'^STAND\|\D*\d+\|\d+\|[^|]+\|\d+-\d+-\d+\|', l)]
                 if len(good) != c['teams']:
